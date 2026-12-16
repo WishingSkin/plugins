@@ -38,9 +38,9 @@
     {
       "id": "wishingskin.skin-editor",
       "name": "在线皮肤编辑器",
-      "version": "0.1.0",
-      "url": "https://github.com/WishingSkin/plugins/releases/download/skin-editor-v0.1.0/wishingskin.skin-editor-0.1.0.zip",
-      "sha256": "0a45eef8ec659e10ff4090635d04b71c399104473d60034a0ccd655f95de24ad"
+      "version": "0.2.0",
+      "url": "https://github.com/WishingSkin/plugins/releases/download/skin-editor-v0.2.0/wishingskin.skin-editor-0.2.0.zip",
+      "sha256": "3b8bb94d876f568becef40c42a03629b4812f695a28b7119db85d4e8ce2b9203"
     },
     {
       "id": "wishingskin.skin-overlays",
