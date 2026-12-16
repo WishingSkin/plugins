@@ -2,7 +2,7 @@
   "manifest": {
     "id": "wishingskin.render-card",
     "name": "角色渲染与玩家名片",
-    "description": "提供角色头像、全身立绘与玩家 SVG 名片公开端点，支持论坛与 README 嵌入及缓存控制。",
+    "description": "提供角色头像、全身立绘、玩家 SVG 名片与透明背景角色海报导出，支持论坛与 README 嵌入及缓存控制。",
     "version": "0.1.0",
     "settingsNamespace": "wishingskin.render-card",
     "migrationVersion": 0,
@@ -40,7 +40,8 @@
     { "method": "GET", "path": "/avatar", "access": "public" },
     { "method": "GET", "path": "/body", "access": "public" },
     { "method": "GET", "path": "/card", "access": "public" },
-    { "method": "GET", "path": "/info", "access": "user" }
+    { "method": "GET", "path": "/info", "access": "user" },
+    { "method": "POST", "path": "/poster", "access": "user" }
   ],
   "userFrontends": [
     {

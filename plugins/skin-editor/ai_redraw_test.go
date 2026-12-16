@@ -1,0 +1,203 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"image"
+	"image/color"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/WishingSkin/plugins/shared/skinpng"
+	sdk "github.com/WishingSkin/WishingSkin/pkg/plugin"
+)
+
+func TestTemplatesAndAIConfig(t *testing.T) {
+	tplRespAny, err := handleRequest(context.Background(), sdk.RuntimeRequest{
+		Kind:      "route",
+		Method:    "GET",
+		Path:      "/templates",
+		Principal: sdk.Principal{ID: 1},
+	})
+	if err != nil {
+		t.Fatalf("/templates error: %v", err)
+	}
+	tplResp := tplRespAny.(sdk.RuntimeResponse)
+	if tplResp.Status != 200 {
+		t.Fatalf("status=%d", tplResp.Status)
+	}
+	var tplData struct {
+		Templates []skinTemplate `json:"templates"`
+	}
+	_ = json.Unmarshal(tplResp.Body, &tplData)
+	if len(tplData.Templates) < 4 {
+		t.Fatalf("expected >= 4 templates including cape starter, got %d", len(tplData.Templates))
+	}
+	hasCape := false
+	for _, tpl := range tplData.Templates {
+		if tpl.Kind == "cape" {
+			hasCape = true
+		}
+	}
+	if !hasCape {
+		t.Fatalf("expected cape template in /templates")
+	}
+
+	cfgRespAny, err := handleRequest(context.Background(), sdk.RuntimeRequest{
+		Kind:      "route",
+		Method:    "GET",
+		Path:      "/ai/config",
+		Principal: sdk.Principal{ID: 1},
+		Settings: map[string]any{
+			"ai_api_url": "https://api.example.com/v1/images/edits",
+			"ai_api_key": "super-secret-never-leak",
+			"ai_model":   "gpt-image-1",
+			"allow_byok": true,
+		},
+	})
+	if err != nil {
+		t.Fatalf("/ai/config error: %v", err)
+	}
+	cfgResp := cfgRespAny.(sdk.RuntimeResponse)
+	if cfgResp.Status != 200 || strings.Contains(string(cfgResp.Body), "super-secret-never-leak") {
+		t.Fatalf("invalid /ai/config response: status=%d body=%s", cfgResp.Status, cfgResp.Body)
+	}
+}
+
+func TestAIRedrawStrictMaskPreservationAndSSRF(t *testing.T) {
+	allowEditorBYOKLoopbackForTest = true
+	defer func() { allowEditorBYOKLoopbackForTest = false }()
+
+	// Upstream returns solid red 128x128 patch
+	patchImg := image.NewNRGBA(image.Rect(0, 0, 128, 128))
+	for y := range 128 {
+		for x := range 128 {
+			patchImg.SetNRGBA(x, y, color.NRGBA{R: 220, G: 38, B: 38, A: 255})
+		}
+	}
+	patchBytes, _ := skinpng.EncodePNG(patchImg)
+	patchB64 := base64.StdEncoding.EncodeToString(patchBytes)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/fail" {
+			http.Error(w, `{"error":"bad key sk-editor-byok-secret"}`, http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"b64_json":"` + patchB64 + `"}]}`))
+	}))
+	defer srv.Close()
+
+	// Build 64x64 skin with known pattern
+	srcSkin := buildMannequinTemplate(false)
+	// Add transparent outer area + distinct non-zero pixels everywhere to verify preservation
+	srcRaw, _ := skinpng.EncodePNG(srcSkin)
+	srcB64 := base64.StdEncoding.EncodeToString(srcRaw)
+
+	rect := redrawRect{X: 8, Y: 8, W: 8, H: 8}
+	body, _ := json.Marshal(map[string]any{
+		"kind":      "skin",
+		"pngBase64": srcB64,
+		"rect":      rect,
+		"prompt":    "把头顶正脸换成红色盔甲",
+		"byok": map[string]any{
+			"enabled":   true,
+			"apiUrl":    srv.URL + "/v1/images/edits",
+			"apiKey":    "sk-editor-byok-secret",
+			"apiFormat": "openai_images",
+		},
+	})
+
+	respAny, err := handleRequest(context.Background(), sdk.RuntimeRequest{
+		Kind:      "route",
+		Method:    "POST",
+		Path:      "/ai/redraw",
+		Body:      body,
+		Principal: sdk.Principal{ID: 77},
+		Settings:  map[string]any{"allow_byok": true},
+	})
+	if err != nil {
+		t.Fatalf("/ai/redraw error: %v", err)
+	}
+	resp := respAny.(sdk.RuntimeResponse)
+	if resp.Status != 200 {
+		t.Fatalf("expected 200, got %d body=%s", resp.Status, resp.Body)
+	}
+	var out struct {
+		PNGBase64 string `json:"pngBase64"`
+	}
+	_ = json.Unmarshal(resp.Body, &out)
+	outRaw, err := base64.StdEncoding.DecodeString(out.PNGBase64)
+	if err != nil {
+		t.Fatalf("decode output png: %v", err)
+	}
+	dstImg, err := skinpng.DecodePNG(outRaw)
+	if err != nil {
+		t.Fatalf("decode output image: %v", err)
+	}
+
+	// Verify inside rect changed to red (220,38,38), and EVERY pixel outside rect is byte-identical!
+	for y := range 64 {
+		for x := range 64 {
+			inside := x >= rect.X && x < rect.X+rect.W && y >= rect.Y && y < rect.Y+rect.H
+			got := dstImg.NRGBAAt(x, y)
+			orig := srcSkin.NRGBAAt(x, y)
+			if inside {
+				if got.R != 220 || got.G != 38 || got.B != 38 || got.A != 255 {
+					t.Fatalf("inside (%d,%d) not redrawn: got=%+v", x, y, got)
+				}
+			} else if got != orig {
+				t.Fatalf("outside pixel (%d,%d) mutated: orig=%+v got=%+v", x, y, orig, got)
+			}
+		}
+	}
+
+	// Verify BYOK SSRF rejection
+	ssrfBody, _ := json.Marshal(map[string]any{
+		"kind":      "cape",
+		"pngBase64": base64.StdEncoding.EncodeToString(func() []byte { b, _ := skinpng.EncodePNG(buildStarterCapeTemplate()); return b }()),
+		"rect":      redrawRect{X: 1, Y: 1, W: 8, H: 8},
+		"prompt":    "金色边缘",
+		"byok": map[string]any{
+			"enabled": true,
+			"apiUrl":  "http://10.0.0.5/v1/images/edits",
+			"apiKey":  "sk-private",
+		},
+	})
+	ssrfResp := func() sdk.RuntimeResponse {
+		r, _ := handleRequest(context.Background(), sdk.RuntimeRequest{
+			Kind: "route", Method: "POST", Path: "/ai/redraw", Body: ssrfBody,
+			Principal: sdk.Principal{ID: 77}, Settings: map[string]any{"allow_byok": true, "allow_private_api": true},
+		})
+		return r.(sdk.RuntimeResponse)
+	}()
+	if ssrfResp.Status != 400 {
+		t.Fatalf("expected 400 SSRF block for BYOK private IP, got %d", ssrfResp.Status)
+	}
+
+	// Verify upstream secret redaction
+	failBody, _ := json.Marshal(map[string]any{
+		"kind":      "skin",
+		"pngBase64": srcB64,
+		"rect":      rect,
+		"prompt":    "红色",
+		"byok": map[string]any{
+			"enabled": true,
+			"apiUrl":  srv.URL + "/fail",
+			"apiKey":  "sk-editor-byok-secret",
+		},
+	})
+	failResp := func() sdk.RuntimeResponse {
+		r, _ := handleRequest(context.Background(), sdk.RuntimeRequest{
+			Kind: "route", Method: "POST", Path: "/ai/redraw", Body: failBody,
+			Principal: sdk.Principal{ID: 77}, Settings: map[string]any{"allow_byok": true},
+		})
+		return r.(sdk.RuntimeResponse)
+	}()
+	if strings.Contains(string(failResp.Body), "sk-editor-byok-secret") {
+		t.Fatalf("BYOK secret leaked in error: %s", failResp.Body)
+	}
+}

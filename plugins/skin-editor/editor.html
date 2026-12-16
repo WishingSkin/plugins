@@ -89,12 +89,18 @@
 <div class="layout">
   <section class="card">
     <div class="part-controls">
-      <div class="seg" role="tablist" aria-label="编辑模式">
-        <button id="mode-split-btn" class="seg-btn active" type="button">单面拆绘模式</button>
-        <button id="mode-uv-btn" class="seg-btn" type="button">完整 UV 展开图</button>
+      <div class="row" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+        <div class="seg" role="tablist" aria-label="材质画布类型">
+          <button id="kind-skin-btn" class="seg-btn active" type="button">皮肤 (64×64)</button>
+          <button id="kind-cape-btn" class="seg-btn" type="button">披风/鞘翅 (64×32)</button>
+        </div>
+        <div class="seg" role="tablist" aria-label="编辑模式">
+          <button id="mode-split-btn" class="seg-btn active" type="button">单面拆绘模式</button>
+          <button id="mode-uv-btn" class="seg-btn" type="button">完整 UV 展开图</button>
+        </div>
       </div>
       <div class="toolbar">
-        <button id="pick-site-btn" class="primary" type="button">从站点皮肤库导入</button>
+        <button id="pick-site-btn" class="primary" type="button">从站点材质库导入</button>
         <label for="local-file" style="cursor:pointer"><span style="display:inline-flex;align-items:center;min-height:34px;padding:5px 10px;border-radius:var(--radius-ctl);border:1px solid var(--border);background:var(--panel);font-weight:500">上传本地 PNG</span></label>
         <input id="local-file" type="file" accept="image/png" />
         <select id="tpl-select" aria-label="选择内置模板"><option value="">载入基础模板…</option></select>
@@ -109,6 +115,7 @@
       <button type="button" class="tool" data-tool="line" title="快捷键 L">直线 (L)</button>
       <button type="button" class="tool" data-tool="rect" title="快捷键 R">矩形 (R)</button>
       <button type="button" class="tool" data-tool="shade" title="快捷键 S（按住 Alt 加深）">明暗笔 (S)</button>
+      <button type="button" class="tool" data-tool="select" title="快捷键 M（框选后可 AI 局部重绘）">框选 AI (M)</button>
       <button id="btn-undo" type="button" disabled title="Ctrl+Z">撤销</button>
       <button id="btn-redo" type="button" disabled title="Ctrl+Y">重做</button>
     </div>
@@ -118,10 +125,14 @@
       <div id="swatches" class="palette-row"></div>
       <span class="sub" style="margin-left:4px">最近:</span>
       <div id="recent-colors" class="palette-row"></div>
+      <button id="btn-cluster-palette" type="button" title="从当前画布聚类提取最多 10 种主色调">聚类提色</button>
+      <div id="clustered-colors" class="palette-row"></div>
     </div>
 
     <div class="toolbar">
-      <label class="check"><input id="chk-sym" type="checkbox" /> 水平对称绘制</label>
+      <label class="check"><input id="chk-sym" type="checkbox" /> 水平/对侧镜像绘制</label>
+      <label class="check"><input id="chk-sym-guide" type="checkbox" /> 显示对称中轴线</label>
+      <button id="btn-mirror-limb" type="button" title="将当前部位像素镜像复制到对侧或左右对称">一键对侧镜像</button>
       <label class="check"><input id="chk-grid" type="checkbox" checked /> 像素网格</label>
       <label class="check" id="wrap-ghost"><input id="chk-ghost" type="checkbox" checked /> 外层显示底层参考</label>
       <label class="check" id="wrap-uvlabels" hidden><input id="chk-labels" type="checkbox" checked /> 面标注（顶/底/前/后/左/右）</label>
@@ -167,7 +178,7 @@
 
     <section class="card" id="uv-panel" hidden>
       <div class="part-controls">
-        <h2>完整 64×64 UV 展开图</h2>
+        <h2 id="uv-title">完整 64×64 UV 展开图</h2>
         <div class="toolbar">
           <span class="sub">缩放</span>
           <select id="uv-zoom">
@@ -184,29 +195,75 @@
         </div>
         <div class="status-bar">
           <span id="uv-hover">点击或拖动即可在 UV 上直接绘制</span>
-          <span>64×64 标准材质坐标</span>
+          <span id="uv-dim-label">64×64 标准材质坐标</span>
         </div>
       </div>
     </section>
 
     <aside class="card">
-      <h2>模型与导出保存</h2>
-      <p class="sub">每次绘制会自动同步至右侧原生 3D 人物预览，可随时拖拽旋转检查穿模与接缝。</p>
+      <h2>3D 预览与导出保存</h2>
+      <p class="sub">每次绘制会自动同步至右侧原生 3D 人物预览，可随时切换动作与外层观察接缝。</p>
 
-      <label class="field">手臂模型
+      <label class="field">3D 预览动作
+        <select id="preview-pose">
+          <option value="none" selected>静止站立</option>
+          <option value="idle">轻柔待机</option>
+          <option value="walk">常规行走</option>
+          <option value="run">奔跑测试</option>
+        </select>
+      </label>
+
+      <label class="check" id="wrap-preview-outer"><input id="chk-preview-outer" type="checkbox" checked /> 3D 预览显示第二外层</label>
+
+      <label class="field" id="wrap-cape-equip" hidden>背部预览形态
+        <select id="preview-back-equip">
+          <option value="cape" selected>披风 (Cape)</option>
+          <option value="elytra">鞘翅 (Elytra)</option>
+        </select>
+      </label>
+
+      <label class="field" id="wrap-skin-model">手臂模型
         <select id="skin-model">
           <option value="default">经典手臂（Steve 4px）</option>
           <option value="slim">纤细手臂（Alex 3px）</option>
         </select>
       </label>
 
-      <label class="field">皮肤名称
+      <label class="field">材质名称
         <input id="save-name" type="text" maxlength="255" value="我的原创皮肤" />
       </label>
 
       <label class="field">保存后穿戴到角色（可选）
         <select id="save-char"><option value="0">仅保存到我的材质库</option></select>
       </label>
+
+      <div class="divider"></div>
+      <div style="display:grid;gap:8px;padding:10px;border:1px solid var(--border);border-radius:var(--radius-ctl);background:var(--subtle)">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+          <strong style="font-size:13px">AI 框选局部重绘</strong>
+          <button id="btn-clear-sel" type="button" hidden style="min-height:26px;padding:2px 8px;font-size:12px">清除选区</button>
+        </div>
+        <span id="sel-info" class="sub">先点击工具栏“框选 AI (M)”在画布上框出要修改的区域</span>
+        <label class="field">局部重绘指令
+          <input id="ai-prompt" type="text" maxlength="400" placeholder="例如：替换为金色皇家徽章 / 添加红色护目镜" />
+        </label>
+        <div id="ai-byok-wrap" hidden style="display:grid;gap:6px">
+          <label class="check"><input id="ai-byok-enabled" type="checkbox" /> 使用自带 API Key (BYOK，不落盘)</label>
+          <div id="ai-byok-fields" hidden style="display:grid;gap:6px">
+            <input id="ai-byok-url" type="url" placeholder="https://api.openai.com/v1/images/edits" />
+            <input id="ai-byok-key" type="password" autocomplete="off" placeholder="sk-..." />
+            <input id="ai-byok-model" type="text" placeholder="gpt-image-1（可选）" />
+            <select id="ai-byok-format">
+              <option value="auto" selected>自动识别协议</option>
+              <option value="openai_images">OpenAI Images</option>
+              <option value="openai_chat_image">OpenAI Chat 多模态</option>
+              <option value="gemini">Google Gemini 原生</option>
+            </select>
+          </div>
+        </div>
+        <button id="ai-redraw-btn" type="button">仅重绘框选区域 (AI)</button>
+        <span id="ai-msg" class="sub"></span>
+      </div>
 
       <div class="divider"></div>
       <div class="toolbar">
@@ -240,7 +297,8 @@
   let recentColors = [];
 
   const PART_LABELS = {
-    head: '头部', torso: '躯干', rarm: '右臂', larm: '左臂', rleg: '右腿', lleg: '左腿'
+    head: '头部', torso: '躯干', rarm: '右臂', larm: '左臂', rleg: '右腿', lleg: '左腿',
+    cape: '披风本体', elytra: '鞘翅翼面'
   };
   const FACE_ORDER = ['top', 'bottom', 'right', 'front', 'left', 'back'];
   const FACE_LABELS = { top: '顶', bottom: '底', right: '右', front: '前', left: '左', back: '后' };
@@ -256,7 +314,15 @@
     };
   }
 
-  function getPartsUV(model) {
+  function getPartsUV(model, kind = canvasKind) {
+    if (kind === 'cape') {
+      const capeFaces = makeBoxFaces(0, 0, 10, 16, 1);
+      const elytraFaces = makeBoxFaces(22, 0, 10, 20, 2);
+      return {
+        cape:   { label: '披风本体', base: capeFaces,   outer: capeFaces,   color: '#2563eb', outerColor: '#2563eb' },
+        elytra: { label: '鞘翅翼面', base: elytraFaces, outer: elytraFaces, color: '#0d9488', outerColor: '#0d9488' }
+      };
+    }
     const armW = model === 'slim' ? 3 : 4;
     return {
       head:  { label: '头部', base: makeBoxFaces(0, 0, 8, 8, 8),       outer: makeBoxFaces(32, 0, 8, 8, 8),       color: '#2563eb', outerColor: '#0284c7' },
@@ -268,14 +334,73 @@
     };
   }
 
+  let canvasKind = 'skin'; // 'skin' | 'cape'
   let mode = 'split'; // 'split' | 'uv'
-  let tool = 'brush'; // 'brush' | 'eraser' | 'eyedropper' | 'fill' | 'line' | 'rect' | 'shade'
+  let tool = 'brush'; // 'brush' | 'eraser' | 'eyedropper' | 'fill' | 'line' | 'rect' | 'shade' | 'select'
   let activePart = 'head';
   let activeLayer = 'base';
   let activeFace = 'front';
   let skinModel = 'default';
+  let previewPose = 'none';
+  let previewOuter = true;
+  let previewBackEquip = 'cape';
+  let selectionRect = null; // { x, y, w, h }
+  let aiConfigState = { configured: false, allowByok: true, defaultModel: '', apiFormat: 'auto' };
   let currentColor = '#2563eb';
   let templatesCache = [];
+
+  function getCanvasDims() {
+    return { w: 64, h: canvasKind === 'cape' ? 32 : 64 };
+  }
+
+  function setCanvasKindUI(nextKind, preservePixels) {
+    const kind = nextKind === 'cape' ? 'cape' : 'skin';
+    if (canvasKind === kind && preservePixels) return;
+    canvasKind = kind;
+    const dims = getCanvasDims();
+    if (!preservePixels || skinCanvas.width !== dims.w || skinCanvas.height !== dims.h) {
+      skinCanvas.width = dims.w;
+      skinCanvas.height = dims.h;
+      skinCtx.clearRect(0, 0, dims.w, dims.h);
+    }
+    document.getElementById('kind-skin-btn').classList.toggle('active', kind === 'skin');
+    document.getElementById('kind-cape-btn').classList.toggle('active', kind === 'cape');
+    document.getElementById('wrap-skin-model').hidden = kind === 'cape';
+    document.getElementById('wrap-cape-equip').hidden = kind !== 'cape';
+    document.getElementById('wrap-preview-outer').hidden = kind === 'cape';
+    document.getElementById('clear-layer-btn').hidden = kind === 'cape';
+    document.getElementById('layer-tabs').hidden = kind === 'cape';
+    document.getElementById('wrap-ghost').hidden = kind === 'cape' || mode !== 'split';
+    document.getElementById('uv-title').textContent = kind === 'cape' ? '完整 64×32 披风/鞘翅 UV 展开图' : '完整 64×64 UV 展开图';
+    document.getElementById('uv-dim-label').textContent = kind === 'cape' ? '64×32 披风与鞘翅坐标' : '64×64 标准材质坐标';
+    document.getElementById('save-btn').textContent = kind === 'cape' ? '保存到披风库' : '保存到皮肤库';
+
+    const tabs = document.getElementById('part-tabs');
+    if (kind === 'cape') {
+      tabs.innerHTML = '<button type="button" class="seg-btn active" data-part="cape">披风本体</button><button type="button" class="seg-btn" data-part="elytra">鞘翅翼面</button>';
+      activePart = 'cape';
+      activeLayer = 'base';
+      activeFace = 'front';
+    } else {
+      tabs.innerHTML = '<button type="button" class="seg-btn active" data-part="head">头部</button><button type="button" class="seg-btn" data-part="torso">躯干</button><button type="button" class="seg-btn" data-part="rarm">右臂</button><button type="button" class="seg-btn" data-part="larm">左臂</button><button type="button" class="seg-btn" data-part="rleg">右腿</button><button type="button" class="seg-btn" data-part="lleg">左腿</button>';
+      if (activePart === 'cape' || activePart === 'elytra') activePart = 'head';
+    }
+    setSelectionRect(null);
+    netSignature = '';
+  }
+
+  function setSelectionRect(r) {
+    selectionRect = r ? { x: r.x, y: r.y, w: r.w, h: r.h } : null;
+    const info = document.getElementById('sel-info');
+    const clr = document.getElementById('btn-clear-sel');
+    if (selectionRect) {
+      info.textContent = `当前选区: UV (${selectionRect.x}, ${selectionRect.y}) · 尺寸 ${selectionRect.w}×${selectionRect.h}`;
+      clr.hidden = false;
+    } else {
+      info.textContent = '先点击工具栏“框选 AI (M)”在画布上框出要修改的区域';
+      clr.hidden = true;
+    }
+  }
 
   let undoStack = [];
   let redoStack = [];
@@ -336,8 +461,23 @@
     const ctxHash = (tex && tex.fileHash) || ctx.textureHash || '';
     const ctxName = (tex && tex.name) || ctx.textureName || '';
     const ctxModel = (tex && tex.model) || ctx.textureModel || 'default';
+    const ctxKind = (tex && tex.kind) || ctx.textureKind || 'skin';
+    const draftCape = ctx.draftCape && typeof ctx.draftCape === 'object' ? ctx.draftCape : null;
     const draft = ctx.draftSkin && typeof ctx.draftSkin === 'object' ? ctx.draftSkin : null;
-    if (draft) {
+    if (draftCape) {
+      const rawDraft = typeof draftCape.dataUrl === 'string' && draftCape.dataUrl.trim()
+        ? draftCape.dataUrl.trim()
+        : (typeof draftCape.pngBase64 === 'string' && draftCape.pngBase64.trim()
+            ? ('data:image/png;base64,' + draftCape.pngBase64.trim().replace(/^data:image\/png;base64,/i, ''))
+            : '');
+      const draftNonce = String(draftCape.nonce || rawDraft.slice(0, 48));
+      if (rawDraft && draftNonce && draftNonce !== loadedDraftNonce) {
+        loadedDraftNonce = draftNonce;
+        loadedFromHostHash = true;
+        loadImageDataUrl(rawDraft, 'default', draftCape.name || '披风精修', true, 'cape');
+        setMsg('已载入披风/鞘翅贴图，可直接在 64×32 UV 上精修并保存。', 'ok');
+      }
+    } else if (draft) {
       const rawDraft = typeof draft.dataUrl === 'string' && draft.dataUrl.trim()
         ? draft.dataUrl.trim()
         : (typeof draft.pngBase64 === 'string' && draft.pngBase64.trim()
@@ -347,12 +487,12 @@
       if (rawDraft && draftNonce && draftNonce !== loadedDraftNonce) {
         loadedDraftNonce = draftNonce;
         loadedFromHostHash = true;
-        loadImageDataUrl(rawDraft, draft.model === 'slim' ? 'slim' : 'default', draft.name || 'AI 皮肤精修', true);
+        loadImageDataUrl(rawDraft, draft.model === 'slim' ? 'slim' : 'default', draft.name || 'AI 皮肤精修', true, 'skin');
         setMsg('已载入 AI 生成皮肤，可直接在像素画布精修并保存。', 'ok');
       }
     } else if (!loadedFromHostHash && ctxHash) {
       loadedFromHostHash = true;
-      void loadSkinFromHash(ctxHash, ctxName, ctxModel);
+      void loadSkinFromHash(ctxHash, ctxName, ctxModel, ctxKind === 'cape' ? 'cape' : 'skin');
     }
     scheduleResize();
   }
@@ -373,10 +513,10 @@
     }
   });
 
-  function callPlugin(method, path, body) {
+  function callPlugin(method, path, body, timeoutMs = 15000) {
     const id = 'ed-' + (++seq);
     return new Promise((resolve, reject) => {
-      const t = setTimeout(() => { reqMap.delete(id); reject(new Error('请求超时')); }, 10000);
+      const t = setTimeout(() => { reqMap.delete(id); reject(new Error('请求超时')); }, timeoutMs);
       reqMap.set(id, { resolve, reject, t });
       window.parent.postMessage({ type: 'wishingskin:request', id, method, path, body }, '*');
     });
@@ -408,16 +548,29 @@
     if (previewTimer) clearTimeout(previewTimer);
     previewTimer = setTimeout(() => {
       const dataUrl = skinCanvas.toDataURL('image/png');
-      callHost('setPreview', {
-        pngBase64: dataUrl,
-        model: skinModel,
-        title: '在线编辑器 3D 预览'
-      }).catch(() => {});
+      if (canvasKind === 'cape') {
+        callHost('setPreview', {
+          capePngBase64: dataUrl,
+          backEquipment: previewBackEquip,
+          model: 'default',
+          pose: previewPose,
+          title: '在线编辑器 3D 披风预览'
+        }).catch(() => {});
+      } else {
+        callHost('setPreview', {
+          pngBase64: dataUrl,
+          model: skinModel,
+          pose: previewPose,
+          outerLayer: previewOuter,
+          title: '在线编辑器 3D 预览'
+        }).catch(() => {});
+      }
     }, 110);
   }
 
   function captureSnapshot() {
-    return skinCtx.getImageData(0, 0, 64, 64);
+    const { w, h } = getCanvasDims();
+    return skinCtx.getImageData(0, 0, w, h);
   }
 
   function pushUndoSnapshot(snap) {
@@ -514,7 +667,10 @@
     if (!hit) return null;
     const parts = getPartsUV(skinModel);
     const { partKey, layerKey, faceKey, f, lx, ly } = hit;
-    const oppPart = { head: 'head', torso: 'torso', rarm: 'larm', larm: 'rarm', rleg: 'lleg', lleg: 'rleg' }[partKey];
+    const oppMap = canvasKind === 'cape'
+      ? { cape: 'cape', elytra: 'elytra' }
+      : { head: 'head', torso: 'torso', rarm: 'larm', larm: 'rarm', rleg: 'lleg', lleg: 'rleg' };
+    const oppPart = oppMap[partKey];
     let oppFace = faceKey;
     if (faceKey === 'left') oppFace = 'right';
     else if (faceKey === 'right') oppFace = 'left';
@@ -526,8 +682,9 @@
   }
 
   function applyPixelAt(data, px, py, rgba, altDark) {
-    if (px < 0 || py < 0 || px >= 64 || py >= 64) return;
-    const idx = (py * 64 + px) * 4;
+    const { w, h } = getCanvasDims();
+    if (px < 0 || py < 0 || px >= w || py >= h) return;
+    const idx = (py * w + px) * 4;
     if (tool === 'eraser') {
       data[idx] = 0; data[idx + 1] = 0; data[idx + 2] = 0; data[idx + 3] = 0;
     } else if (tool === 'shade') {
@@ -554,7 +711,8 @@
   }
 
   function paintPoints(points, altDark) {
-    const img = skinCtx.getImageData(0, 0, 64, 64);
+    const { w, h } = getCanvasDims();
+    const img = skinCtx.getImageData(0, 0, w, h);
     const d = img.data;
     const rgba = hexToRGBA(currentColor);
     const sym = document.getElementById('chk-sym').checked;
@@ -570,9 +728,10 @@
   }
 
   function floodFillRegion(startX, startY, bounds) {
-    const img = skinCtx.getImageData(0, 0, 64, 64);
+    const { w, h } = getCanvasDims();
+    const img = skinCtx.getImageData(0, 0, w, h);
     const d = img.data;
-    const i0 = (startY * 64 + startX) * 4;
+    const i0 = (startY * w + startX) * 4;
     const tr = d[i0], tg = d[i0 + 1], tb = d[i0 + 2], ta = d[i0 + 3];
     const [nr, ng, nb, na] = hexToRGBA(currentColor);
     if (tr === nr && tg === ng && tb === nb && ta === na) return;
@@ -581,7 +740,7 @@
     while (q.length > 0) {
       const [cx, cy] = q.pop();
       if (cx < bounds.x || cx >= bounds.x + bounds.w || cy < bounds.y || cy >= bounds.y + bounds.h) continue;
-      const k = cy * 64 + cx;
+      const k = cy * w + cx;
       if (seen.has(k)) continue;
       const idx = k * 4;
       if (d[idx] !== tr || d[idx + 1] !== tg || d[idx + 2] !== tb || d[idx + 3] !== ta) continue;
@@ -705,36 +864,63 @@
     if (shapeStart && shapeEnd && strokeMode === 'split') {
       drawShapeOverlay(octx, shapeStart.lx, shapeStart.ly, shapeEnd.lx, shapeEnd.ly, cell);
     }
+    if (document.getElementById('chk-sym-guide').checked || document.getElementById('chk-sym').checked) {
+      octx.save();
+      octx.strokeStyle = 'rgba(6, 182, 212, 0.85)';
+      octx.lineWidth = 1.5;
+      octx.setLineDash([4, 3]);
+      const midX = (f.w / 2) * cell;
+      octx.beginPath(); octx.moveTo(midX, 0); octx.lineTo(midX, ch); octx.stroke();
+      octx.restore();
+    }
+    if (selectionRect && tool !== 'select') {
+      const sx0 = Math.max(f.x, selectionRect.x), sy0 = Math.max(f.y, selectionRect.y);
+      const sx1 = Math.min(f.x + f.w, selectionRect.x + selectionRect.w);
+      const sy1 = Math.min(f.y + f.h, selectionRect.y + selectionRect.h);
+      if (sx1 > sx0 && sy1 > sy0) {
+        octx.save();
+        octx.strokeStyle = '#0ea5e9';
+        octx.lineWidth = 2;
+        octx.setLineDash([5, 3]);
+        octx.strokeRect((sx0 - f.x) * cell + 1, (sy0 - f.y) * cell + 1, (sx1 - sx0) * cell - 2, (sy1 - sy0) * cell - 2);
+        octx.restore();
+      }
+    }
 
     document.getElementById('split-face-title').textContent =
-      PART_LABELS[activePart] + ' ' + (activeLayer === 'outer' ? '第二外层' : '基础层') + ' ' + f.label + '面 (' + f.w + '×' + f.h + ')';
+      PART_LABELS[activePart] + (canvasKind === 'cape' ? ' ' : (' ' + (activeLayer === 'outer' ? '第二外层' : '基础层') + ' ')) + f.label + '面 (' + f.w + '×' + f.h + ')';
   }
 
   function renderFullUVCanvas() {
     const zoom = Number(document.getElementById('uv-zoom').value) || 8;
-    const size = 64 * zoom;
+    const dims = getCanvasDims();
+    const sizeW = dims.w * zoom;
+    const sizeH = dims.h * zoom;
     const canvas = document.getElementById('uv-canvas');
     const overlay = document.getElementById('uv-overlay');
-    if (canvas.width !== size || canvas.height !== size) {
-      canvas.width = size; canvas.height = size;
-      overlay.width = size; overlay.height = size;
+    if (canvas.width !== sizeW || canvas.height !== sizeH) {
+      canvas.width = sizeW; canvas.height = sizeH;
+      overlay.width = sizeW; overlay.height = sizeH;
     }
 
     const ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, size, size);
+    ctx.clearRect(0, 0, sizeW, sizeH);
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(skinCanvas, 0, 0, 64, 64, 0, 0, size, size);
+    ctx.drawImage(skinCanvas, 0, 0, dims.w, dims.h, 0, 0, sizeW, sizeH);
 
     const octx = overlay.getContext('2d');
-    octx.clearRect(0, 0, size, size);
+    octx.clearRect(0, 0, sizeW, sizeH);
 
     if (document.getElementById('chk-grid').checked) {
       octx.strokeStyle = 'rgba(128,128,128,0.22)';
       octx.lineWidth = 1;
-      for (let i = 1; i < 64; i++) {
+      for (let i = 1; i < dims.w; i++) {
         const p = i * zoom + 0.5;
-        octx.beginPath(); octx.moveTo(p, 0); octx.lineTo(p, size); octx.stroke();
-        octx.beginPath(); octx.moveTo(0, p); octx.lineTo(size, p); octx.stroke();
+        octx.beginPath(); octx.moveTo(p, 0); octx.lineTo(p, sizeH); octx.stroke();
+      }
+      for (let i = 1; i < dims.h; i++) {
+        const p = i * zoom + 0.5;
+        octx.beginPath(); octx.moveTo(0, p); octx.lineTo(sizeW, p); octx.stroke();
       }
     }
 
@@ -742,9 +928,11 @@
       const parts = getPartsUV(skinModel);
       octx.font = '600 ' + Math.max(9, Math.floor(zoom * 1.15)) + 'px system-ui, sans-serif';
       octx.textBaseline = 'top';
+      const layersToDraw = canvasKind === 'cape' ? [['base', '#2563eb']] : null;
       for (const pk of Object.keys(parts)) {
         const part = parts[pk];
-        for (const [lk, col] of [['base', part.color], ['outer', part.outerColor]]) {
+        const pairs = layersToDraw ? [[layersToDraw[0][0], part.color]] : [['base', part.color], ['outer', part.outerColor]];
+        for (const [lk, col] of pairs) {
           const faces = part[lk];
           for (const fk of FACE_ORDER) {
             const f = faces[fk];
@@ -761,20 +949,42 @@
       }
     }
 
+    if (document.getElementById('chk-sym-guide').checked || document.getElementById('chk-sym').checked) {
+      const parts = getPartsUV(skinModel);
+      const af = parts[activePart][activeLayer][activeFace];
+      octx.save();
+      octx.strokeStyle = 'rgba(6, 182, 212, 0.85)';
+      octx.lineWidth = 1.5;
+      octx.setLineDash([4, 3]);
+      const midX = (af.x + af.w / 2) * zoom;
+      octx.beginPath(); octx.moveTo(midX, af.y * zoom); octx.lineTo(midX, (af.y + af.h) * zoom); octx.stroke();
+      octx.restore();
+    }
+
     if (shapeStart && shapeEnd && strokeMode === 'uv') {
       drawShapeOverlay(octx, shapeStart.px, shapeStart.py, shapeEnd.px, shapeEnd.py, zoom);
+    } else if (selectionRect) {
+      octx.save();
+      octx.strokeStyle = '#0ea5e9';
+      octx.lineWidth = 2;
+      octx.setLineDash([5, 3]);
+      octx.strokeRect(selectionRect.x * zoom + 1, selectionRect.y * zoom + 1, selectionRect.w * zoom - 2, selectionRect.h * zoom - 2);
+      octx.restore();
     }
   }
 
   function drawShapeOverlay(octx, x0, y0, x1, y1, cell) {
-    octx.strokeStyle = currentColor;
+    octx.strokeStyle = tool === 'select' ? '#0ea5e9' : currentColor;
     octx.lineWidth = 2;
-    if (tool === 'rect') {
+    if (tool === 'rect' || tool === 'select') {
       const rx = Math.min(x0, x1) * cell;
       const ry = Math.min(y0, y1) * cell;
       const rw = (Math.abs(x1 - x0) + 1) * cell;
       const rh = (Math.abs(y1 - y0) + 1) * cell;
+      octx.save();
+      if (tool === 'select') octx.setLineDash([5, 3]);
       octx.strokeRect(rx + 1, ry + 1, rw - 2, rh - 2);
+      octx.restore();
     } else if (tool === 'line') {
       const pts = [];
       drawLinePixels(pts, x0, y0, x1, y1);
@@ -840,6 +1050,17 @@
         return;
       }
 
+      if (tool === 'select') {
+        strokeSnapshot = null;
+        strokeMode = pos.mode;
+        dragging = true;
+        lastPos = pos;
+        shapeStart = pos;
+        shapeEnd = pos;
+        scheduleStrokeRender();
+        return;
+      }
+
       strokeSnapshot = captureSnapshot();
       strokeMode = pos.mode;
       dragging = true;
@@ -876,7 +1097,7 @@
       }
       if (!dragging || !pos) return;
 
-      if (tool === 'line' || tool === 'rect') {
+      if (tool === 'line' || tool === 'rect' || tool === 'select') {
         shapeEnd = pos;
         scheduleStrokeRender();
         return;
@@ -893,7 +1114,19 @@
     const finish = (e) => {
       if (!dragging) return;
       dragging = false;
-      if ((tool === 'line' || tool === 'rect') && shapeStart && shapeEnd) {
+      if (tool === 'select' && shapeStart && shapeEnd) {
+        const bounds = shapeStart.bounds;
+        const dims = getCanvasDims();
+        const minX = Math.max(bounds.x, Math.min(shapeStart.px, shapeEnd.px));
+        const maxX = Math.min(bounds.x + bounds.w - 1, Math.max(shapeStart.px, shapeEnd.px));
+        const minY = Math.max(bounds.y, Math.min(shapeStart.py, shapeEnd.py));
+        const maxY = Math.min(bounds.y + bounds.h - 1, Math.max(shapeStart.py, shapeEnd.py));
+        const rw = Math.max(2, Math.min(dims.w - minX, maxX - minX + 1));
+        const rh = Math.max(2, Math.min(dims.h - minY, maxY - minY + 1));
+        const rx = Math.min(minX, dims.w - rw);
+        const ry = Math.min(minY, dims.h - rh);
+        setSelectionRect({ x: rx, y: ry, w: rw, h: rh });
+      } else if ((tool === 'line' || tool === 'rect') && shapeStart && shapeEnd) {
         commitShape(shapeStart.px, shapeStart.py, shapeEnd.px, shapeEnd.py, shapeStart.bounds, e.altKey);
       }
       shapeStart = null; shapeEnd = null;
@@ -923,10 +1156,11 @@
 
   bindCanvasDrawing(document.getElementById('uv-canvas'), (e) => {
     const canvas = document.getElementById('uv-canvas');
+    const dims = getCanvasDims();
     const r = canvas.getBoundingClientRect();
-    const px = Math.max(0, Math.min(63, Math.floor((e.clientX - r.left) * 64 / r.width)));
-    const py = Math.max(0, Math.min(63, Math.floor((e.clientY - r.top) * 64 / r.height)));
-    return { mode: 'uv', px, py, lx: px, ly: py, bounds: { x: 0, y: 0, w: 64, h: 64 } };
+    const px = Math.max(0, Math.min(dims.w - 1, Math.floor((e.clientX - r.left) * dims.w / r.width)));
+    const py = Math.max(0, Math.min(dims.h - 1, Math.floor((e.clientY - r.top) * dims.h / r.height)));
+    return { mode: 'uv', px, py, lx: px, ly: py, bounds: { x: 0, y: 0, w: dims.w, h: dims.h } };
   });
 
   function mirrorLegacyLimb(srcX, srcY, dstX, dstY, armW) {
@@ -947,25 +1181,31 @@
     copyFlip(srcX + 2 * d + w, srcY + d, dstX + 2 * d + w, dstY + d, w, h); // back
   }
 
-  function loadImageDataUrl(dataUrl, model, name, markDirty) {
+  function loadImageDataUrl(dataUrl, model, name, markDirty, kind = 'skin') {
+    const targetKind = kind === 'cape' ? 'cape' : 'skin';
     const nextModel = (model === 'slim' || model === 'default') ? model : skinModel;
     const img = new Image();
     img.onload = () => {
-      skinCtx.clearRect(0, 0, 64, 64);
+      setCanvasKindUI(targetKind, false);
+      const dims = getCanvasDims();
+      skinCtx.clearRect(0, 0, dims.w, dims.h);
       skinCtx.imageSmoothingEnabled = false;
-      if (img.width === 64 && img.height === 32) {
+      if (targetKind === 'cape') {
+        skinCtx.drawImage(img, 0, 0, 64, 32);
+      } else if (img.width === 64 && img.height === 32) {
         skinCtx.drawImage(img, 0, 0);
         mirrorLegacyLimb(0, 16, 16, 48, 4);
         mirrorLegacyLimb(40, 16, 32, 48, nextModel === 'slim' ? 3 : 4);
       } else {
         skinCtx.drawImage(img, 0, 0, 64, 64);
       }
-      if (model === 'slim' || model === 'default') {
+      if (targetKind === 'skin' && (model === 'slim' || model === 'default')) {
         skinModel = model;
         document.getElementById('skin-model').value = model;
       }
       if (name) document.getElementById('save-name').value = name;
       undoStack = []; redoStack = [];
+      setSelectionRect(null);
       syncHistoryButtons();
       setDirty(!!markDirty);
       renderEditorViews();
@@ -974,14 +1214,14 @@
     img.src = dataUrl;
   }
 
-  async function loadSkinFromHash(hash, name, model) {
+  async function loadSkinFromHash(hash, name, model, kind = 'skin') {
     try {
       const res = await callHost('getTextureDataUrl', { hash });
       if (res && res.dataUrl) {
-        loadImageDataUrl(res.dataUrl, model === 'slim' ? 'slim' : 'default', (name || '皮肤') + '（编辑）', false);
+        loadImageDataUrl(res.dataUrl, model === 'slim' ? 'slim' : 'default', (name || (kind === 'cape' ? '披风' : '皮肤')) + '（编辑）', false, kind);
       }
     } catch {
-      setMsg('无法加载当前皮肤图像', 'err');
+      setMsg('无法加载当前材质图像', 'err');
     }
   }
 
@@ -1024,9 +1264,104 @@
       return;
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
-    const map = { b: 'brush', e: 'eraser', i: 'eyedropper', g: 'fill', l: 'line', r: 'rect', s: 'shade' };
+    const map = { b: 'brush', e: 'eraser', i: 'eyedropper', g: 'fill', l: 'line', r: 'rect', s: 'shade', m: 'select' };
     const t = map[e.key.toLowerCase()];
     if (t) setTool(t);
+  });
+
+  document.getElementById('kind-skin-btn').addEventListener('click', () => {
+    setCanvasKindUI('skin', false);
+    const tpl = templatesCache.find(t => (t.kind || 'skin') === 'skin');
+    if (tpl) loadImageDataUrl('data:image/png;base64,' + tpl.pngBase64, tpl.model === 'slim' ? 'slim' : 'default', '我的原创皮肤', false, 'skin');
+    else { renderEditorViews(); pushPreview3D(); }
+  });
+  document.getElementById('kind-cape-btn').addEventListener('click', () => {
+    setCanvasKindUI('cape', false);
+    const tpl = templatesCache.find(t => t.kind === 'cape');
+    if (tpl) loadImageDataUrl('data:image/png;base64,' + tpl.pngBase64, 'default', '我的原创披风', false, 'cape');
+    else { renderEditorViews(); pushPreview3D(); }
+  });
+  document.getElementById('btn-clear-sel').addEventListener('click', () => {
+    setSelectionRect(null);
+    renderEditorViews();
+  });
+  document.getElementById('btn-cluster-palette').addEventListener('click', () => {
+    const dims = getCanvasDims();
+    const img = skinCtx.getImageData(0, 0, dims.w, dims.h).data;
+    const counts = new Map();
+    for (let i = 0; i < img.length; i += 4) {
+      if (img[i + 3] < 128) continue;
+      const qr = Math.round(img[i] / 16) * 16;
+      const qg = Math.round(img[i + 1] / 16) * 16;
+      const qb = Math.round(img[i + 2] / 16) * 16;
+      const key = (Math.min(255, qr) << 16) | (Math.min(255, qg) << 8) | Math.min(255, qb);
+      const prev = counts.get(key) || { n: 0, rSum: 0, gSum: 0, bSum: 0 };
+      prev.n++; prev.rSum += img[i]; prev.gSum += img[i + 1]; prev.bSum += img[i + 2];
+      counts.set(key, prev);
+    }
+    const ranked = [...counts.values()].sort((a, b) => b.n - a.n);
+    const picked = [];
+    for (const c of ranked) {
+      const r = Math.round(c.rSum / c.n), g = Math.round(c.gSum / c.n), b = Math.round(c.bSum / c.n);
+      const distinct = picked.every(p => Math.hypot(p[0] - r, p[1] - g, p[2] - b) >= 26);
+      if (distinct) {
+        picked.push([r, g, b]);
+        if (picked.length >= 10) break;
+      }
+    }
+    const outEl = document.getElementById('clustered-colors');
+    outEl.innerHTML = '';
+    for (const [r, g, b] of picked) {
+      const hex = rgbToHex(r, g, b);
+      const sw = document.createElement('button');
+      sw.type = 'button';
+      sw.className = 'swatch';
+      sw.style.background = hex;
+      sw.title = '聚类色 ' + hex;
+      sw.addEventListener('click', () => setColor(hex));
+      outEl.appendChild(sw);
+    }
+    if (picked.length === 0) setMsg('画布上没有足够的不透明像素可供聚类。', 'err');
+  });
+  document.getElementById('btn-mirror-limb').addEventListener('click', () => {
+    pushUndoSnapshot(captureSnapshot());
+    const parts = getPartsUV(skinModel);
+    const pairMap = { rarm: 'larm', larm: 'rarm', rleg: 'lleg', lleg: 'rleg' };
+    const copyFaceFlipH = (sf, df) => {
+      const tmp = document.createElement('canvas');
+      tmp.width = sf.w; tmp.height = sf.h;
+      const tctx = tmp.getContext('2d');
+      tctx.translate(sf.w, 0); tctx.scale(-1, 1);
+      tctx.drawImage(skinCanvas, sf.x, sf.y, sf.w, sf.h, 0, 0, sf.w, sf.h);
+      skinCtx.clearRect(df.x, df.y, df.w, df.h);
+      skinCtx.drawImage(tmp, 0, 0, sf.w, sf.h, df.x, df.y, df.w, df.h);
+    };
+    if (pairMap[activePart]) {
+      const opp = pairMap[activePart];
+      for (const lk of ['base', 'outer']) {
+        for (const fk of FACE_ORDER) {
+          const sf = parts[activePart][lk][fk];
+          const oppFk = fk === 'left' ? 'right' : (fk === 'right' ? 'left' : fk);
+          copyFaceFlipH(sf, parts[opp][lk][oppFk]);
+        }
+      }
+    } else {
+      const f = parts[activePart][activeLayer][activeFace];
+      const hw = Math.floor(f.w / 2);
+      if (hw > 0) {
+        const tmp = document.createElement('canvas');
+        tmp.width = hw; tmp.height = f.h;
+        const tctx = tmp.getContext('2d');
+        tctx.translate(hw, 0); tctx.scale(-1, 1);
+        tctx.drawImage(skinCanvas, f.x, f.y, hw, f.h, 0, 0, hw, f.h);
+        skinCtx.clearRect(f.x + f.w - hw, f.y, hw, f.h);
+        skinCtx.drawImage(tmp, 0, 0, hw, f.h, f.x + f.w - hw, f.y, hw, f.h);
+      }
+    }
+    setDirty(true);
+    renderEditorViews();
+    pushPreview3D();
+    setMsg('已完成对称镜像（可通过撤销还原）。', 'ok');
   });
 
   document.getElementById('mode-split-btn').addEventListener('click', () => {
@@ -1067,9 +1402,88 @@
     renderEditorViews();
   });
 
-  for (const id of ['chk-grid', 'chk-ghost', 'chk-labels', 'uv-zoom']) {
-    document.getElementById(id).addEventListener('change', renderEditorViews);
+  for (const id of ['chk-sym', 'chk-sym-guide', 'chk-grid', 'chk-ghost', 'chk-labels', 'uv-zoom']) {
+    document.getElementById(id).addEventListener('change', () => renderEditorViews());
   }
+
+  document.getElementById('preview-pose').addEventListener('change', (e) => {
+    previewPose = e.target.value || 'none';
+    pushPreview3D();
+  });
+  document.getElementById('chk-preview-outer').addEventListener('change', (e) => {
+    previewOuter = !!e.target.checked;
+    pushPreview3D();
+  });
+  document.getElementById('preview-back-equip').addEventListener('change', (e) => {
+    previewBackEquip = e.target.value === 'elytra' ? 'elytra' : 'cape';
+    pushPreview3D();
+  });
+  document.getElementById('ai-byok-enabled').addEventListener('change', (e) => {
+    document.getElementById('ai-byok-fields').hidden = !e.target.checked;
+    scheduleResize();
+  });
+  document.getElementById('ai-redraw-btn').addEventListener('click', async () => {
+    const msgEl = document.getElementById('ai-msg');
+    if (!selectionRect) {
+      msgEl.className = 'msg err';
+      msgEl.textContent = '请先使用“框选 AI (M)”工具在画布框选重绘区域';
+      return;
+    }
+    const prompt = document.getElementById('ai-prompt').value.trim();
+    if (!prompt) {
+      msgEl.className = 'msg err';
+      msgEl.textContent = '请填写局部重绘要求';
+      return;
+    }
+    const byokOn = document.getElementById('ai-byok-enabled').checked;
+    const payload = {
+      kind: canvasKind,
+      pngBase64: skinCanvas.toDataURL('image/png'),
+      rect: selectionRect,
+      prompt
+    };
+    if (byokOn) {
+      payload.byok = {
+        enabled: true,
+        apiUrl: document.getElementById('ai-byok-url').value.trim(),
+        apiKey: document.getElementById('ai-byok-key').value.trim(),
+        model: document.getElementById('ai-byok-model').value.trim(),
+        apiFormat: document.getElementById('ai-byok-format').value || 'auto'
+      };
+    }
+    const btn = document.getElementById('ai-redraw-btn');
+    btn.disabled = true; btn.textContent = 'AI 重绘中…';
+    msgEl.className = 'msg'; msgEl.textContent = '正在请求上游模型仅重绘框选区域…';
+    try {
+      const res = await callPlugin('POST', '/ai/redraw', payload, 65000);
+      if (res.status !== 200 || !res.body || !res.body.pngBase64) {
+        msgEl.className = 'msg err';
+        msgEl.textContent = (res.body && res.body.error) || 'AI 局部重绘失败';
+        return;
+      }
+      const snap = captureSnapshot();
+      const updatedImg = new Image();
+      updatedImg.onload = () => {
+        pushUndoSnapshot(snap);
+        const dims = getCanvasDims();
+        skinCtx.clearRect(0, 0, dims.w, dims.h);
+        skinCtx.imageSmoothingEnabled = false;
+        skinCtx.drawImage(updatedImg, 0, 0, dims.w, dims.h);
+        setDirty(true);
+        renderEditorViews();
+        pushPreview3D();
+        msgEl.className = 'msg ok';
+        msgEl.textContent = '已完成框选区域 AI 局部重绘（其余像素已严格保留，可随时撤销）';
+      };
+      updatedImg.src = 'data:image/png;base64,' + res.body.pngBase64;
+    } catch (err) {
+      msgEl.className = 'msg err';
+      msgEl.textContent = (err && err.message) || 'AI 重绘请求超时';
+    } finally {
+      btn.disabled = false; btn.textContent = '仅重绘框选区域 (AI)';
+      scheduleResize();
+    }
+  });
 
   document.getElementById('skin-model').addEventListener('change', (e) => {
     skinModel = e.target.value === 'slim' ? 'slim' : 'default';
@@ -1092,12 +1506,12 @@
 
   document.getElementById('pick-site-btn').addEventListener('click', async () => {
     try {
-      const picked = await callHost('pickTexture', { kind: 'skin' });
+      const picked = await callHost('pickTexture', { kind: canvasKind });
       if (!picked || picked.cancelled) return;
-      loadImageDataUrl(picked.dataUrl, picked.model === 'slim' ? 'slim' : 'default', (picked.name || '皮肤') + '（编辑）', false);
+      loadImageDataUrl(picked.dataUrl, picked.model === 'slim' ? 'slim' : 'default', (picked.name || (canvasKind === 'cape' ? '披风' : '皮肤')) + '（编辑）', false, canvasKind);
     } catch (err) {
       if (err && err.status === 499) return;
-      setMsg((err && err.message) || '无法打开站点皮肤选择器', 'err');
+      setMsg((err && err.message) || '无法打开站点材质选择器', 'err');
     }
   });
 
@@ -1105,7 +1519,14 @@
     const file = e.target.files[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => loadImageDataUrl(reader.result, skinModel, file.name.replace(/\.png$/i, ''), true);
+    reader.onload = () => {
+      const probe = new Image();
+      probe.onload = () => {
+        const detectedKind = (probe.width === probe.height * 2 && canvasKind === 'cape') ? 'cape' : canvasKind;
+        loadImageDataUrl(reader.result, skinModel, file.name.replace(/\.png$/i, ''), true, detectedKind);
+      };
+      probe.src = reader.result;
+    };
     reader.readAsDataURL(file);
   });
 
@@ -1114,13 +1535,13 @@
     if (!id) return;
     const tpl = templatesCache.find(t => t.id === id);
     if (tpl) {
-      loadImageDataUrl('data:image/png;base64,' + tpl.pngBase64, tpl.model === 'slim' ? 'slim' : 'default', tpl.name, false);
+      loadImageDataUrl('data:image/png;base64,' + tpl.pngBase64, tpl.model === 'slim' ? 'slim' : 'default', tpl.name, false, tpl.kind === 'cape' ? 'cape' : 'skin');
     }
     e.target.value = '';
   });
 
   document.getElementById('dl-btn').addEventListener('click', () => {
-    const name = (document.getElementById('save-name').value.trim() || 'skin') + '.png';
+    const name = (document.getElementById('save-name').value.trim() || canvasKind) + '.png';
     callHost('downloadFile', {
       filename: name,
       mimeType: 'image/png',
@@ -1134,10 +1555,12 @@
     setMsg('', '');
     try {
       const b64 = skinCanvas.toDataURL('image/png');
+      const saveKind = canvasKind;
+      const saveModel = saveKind === 'cape' ? 'default' : skinModel;
       const saved = await callHost('saveTexture', {
-        kind: 'skin',
-        name: document.getElementById('save-name').value.trim() || '我的原创皮肤',
-        model: skinModel,
+        kind: saveKind,
+        name: document.getElementById('save-name').value.trim() || (saveKind === 'cape' ? '我的原创披风' : '我的原创皮肤'),
+        model: saveModel,
         pngBase64: b64
       });
       const recId = saved && (saved.id || (saved.record && saved.record.id));
@@ -1146,15 +1569,15 @@
       if (charId > 0 && recId && !pending) {
         await callHost('applyTexture', {
           characterId: charId,
-          kind: 'skin',
+          kind: saveKind,
           recordId: recId,
-          model: skinModel
+          model: saveKind === 'cape' ? '' : saveModel
         });
         setMsg('已保存到衣柜并穿戴到所选角色！', 'ok');
       } else if (pending) {
-        setMsg('皮肤已提交保存，等待管理员审核后生效。', 'ok');
+        setMsg('材质已提交保存，等待管理员审核后生效。', 'ok');
       } else {
-        setMsg('皮肤已成功保存到我的材质库！', 'ok');
+        setMsg((saveKind === 'cape' ? '披风' : '皮肤') + '已成功保存到我的材质库！', 'ok');
       }
       setDirty(false);
       callHost('notify', { message: document.getElementById('editor-msg').textContent, kind: 'success' }).catch(() => {});
@@ -1164,9 +1587,23 @@
     } catch (err) {
       setMsg((err && err.message) || '保存失败', 'err');
     } finally {
-      btn.disabled = false; btn.textContent = '保存到皮肤库';
+      btn.disabled = false;
+      btn.textContent = canvasKind === 'cape' ? '保存到披风库' : '保存到皮肤库';
     }
   });
+
+  async function initAIConfig() {
+    const cfgRes = await callPlugin('GET', '/ai/config').catch(() => null);
+    if (cfgRes && cfgRes.status === 200 && cfgRes.body) {
+      aiConfigState = cfgRes.body;
+    }
+    const byokWrap = document.getElementById('ai-byok-wrap');
+    byokWrap.hidden = !aiConfigState.allowByok;
+    if (!aiConfigState.configured && aiConfigState.allowByok) {
+      document.getElementById('ai-byok-enabled').checked = true;
+      document.getElementById('ai-byok-fields').hidden = false;
+    }
+  }
 
   async function initTemplates() {
     const tplRes = await callPlugin('GET', '/templates').catch(() => null);
@@ -1181,7 +1618,7 @@
       }
       if (!loadedFromHostHash && !loadedDraftNonce && !dirty && templatesCache.length > 0) {
         const first = templatesCache[0];
-        loadImageDataUrl('data:image/png;base64,' + first.pngBase64, first.model === 'slim' ? 'slim' : 'default', '我的原创皮肤', false);
+        loadImageDataUrl('data:image/png;base64,' + first.pngBase64, first.model === 'slim' ? 'slim' : 'default', '我的原创皮肤', false, first.kind === 'cape' ? 'cape' : 'skin');
       }
     }
   }
@@ -1202,6 +1639,7 @@
     renderSwatches();
     renderEditorViews();
     window.parent.postMessage({ type: 'wishingskin:ready' }, '*');
+    void initAIConfig();
     void initTemplates();
     void initCharacters();
   }

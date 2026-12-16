@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>披风与鞘翅工坊</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: transparent;
+    --panel: #ffffff;
+    --subtle: #f4f4f6;
+    --ink: #18181b;
+    --muted: #52525b;
+    --border: #e4e4e7;
+    --accent: #2563eb;
+    --accent-hover: #1d4ed8;
+    --accent-soft: rgba(37, 99, 235, 0.12);
+    --btn-text: #ffffff;
+    --ok: #15803d;
+    --danger: #b91c1c;
+    --radius: 12px;
+    --radius-ctl: 9px;
+    --shadow: none;
+    --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-display: var(--font-sans);
+  }
+  :root[data-theme="dark"] {
+    --panel: #18181b;
+    --subtle: #202024;
+    --ink: #f4f4f5;
+    --muted: #a1a1aa;
+    --border: #2e2e34;
+    --accent: #60a5fa;
+    --accent-hover: #3b82f6;
+    --ok: #4ade80;
+    --danger: #f87171;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; padding: 4px; background: transparent; color: var(--ink); font: 14px/1.5 var(--font-sans); }
+  .layout { display: grid; gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); display: grid; gap: 12px; }
+  h2 { margin: 0; font-size: 16px; font-weight: 600; font-family: var(--font-display); }
+  .sub { margin: 0; font-size: 13px; color: var(--muted); }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+  label { display: grid; gap: 5px; font-size: 12px; color: var(--muted); font-weight: 600; }
+  input, select, button { font: inherit; min-height: 36px; border-radius: var(--radius-ctl); border: 1px solid var(--border); background: var(--panel); color: var(--ink); padding: 6px 10px; }
+  input[type="color"] { padding: 2px; min-height: 36px; width: 100%; cursor: pointer; }
+  button { cursor: pointer; font-weight: 500; transition: background-color 140ms ease, border-color 140ms ease; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--btn-text); }
+  button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+  button.danger { color: var(--danger); border-color: var(--danger); }
+  button:disabled { opacity: 0.55; cursor: not-allowed; }
+  .seg { display: inline-flex; gap: 4px; padding: 3px; border-radius: var(--radius-ctl); background: var(--subtle); border: 1px solid var(--border); }
+  .seg-btn { border: none; background: transparent; padding: 5px 12px; min-height: 30px; border-radius: 7px; font-size: 13px; }
+  .seg-btn.active { background: var(--panel); color: var(--accent); font-weight: 600; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .layer-list { display: grid; gap: 8px; }
+  .layer-row { display: grid; grid-template-columns: 1fr 150px auto; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-ctl); background: var(--subtle); }
+  @media (max-width: 640px) { .layer-row { grid-template-columns: 1fr; } }
+  .layer-actions { display: flex; gap: 4px; }
+  .layer-actions button { min-height: 30px; padding: 4px 8px; font-size: 12px; }
+  .preview-stage { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: center; padding: 14px; border-radius: var(--radius-ctl); background: var(--subtle); border: 1px solid var(--border); }
+  .preview-box { display: grid; gap: 6px; justify-items: center; font-size: 12px; color: var(--muted); }
+  img.pixel { image-rendering: pixelated; border-radius: 6px; border: 1px solid var(--border); background: repeating-conic-gradient(rgba(128,128,128,0.14) 0% 25%, transparent 0% 50%) 50% / 10px 10px; }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink); font-weight: 500; cursor: pointer; }
+  .check input { min-height: auto; width: 16px; height: 16px; accent-color: var(--accent); }
+  .msg { font-size: 13px; margin: 0; color: var(--muted); }
+  .msg.ok { color: var(--ok); font-weight: 500; }
+  .msg.err { color: var(--danger); font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <section class="card">
+    <div class="row" style="justify-content:space-between">
+      <div>
+        <h2>披风与鞘翅工坊</h2>
+        <p class="sub">将 Minecraft 原版 16 色旗帜配方或 <code>/give</code> 指令、渐变 Bayer 抖动与像素徽章合成标准披风及匹配鞘翅。</p>
+      </div>
+      <div class="seg" role="tablist">
+        <button id="tab-banner" class="seg-btn active" type="button">原版旗帜转披风</button>
+        <button id="tab-gradient" class="seg-btn" type="button">渐变徽章工坊</button>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <label>输出分辨率
+        <select id="cape-res">
+          <option value="64x32" selected>标准高清 (64×32)</option>
+          <option value="128x64">精细高清 (128×64)</option>
+          <option value="256x128">超清细节 (256×128)</option>
+        </select>
+      </label>
+      <label>右侧 3D 预览形态
+        <select id="back-equip">
+          <option value="cape" selected>披风模式 (Cape)</option>
+          <option value="elytra">鞘翅模式 (Elytra)</option>
+        </select>
+      </label>
+    </div>
+
+    <div id="panel-banner" style="display:grid;gap:12px">
+      <div class="row">
+        <input id="give-input" type="text" style="flex:1;min-width:240px" placeholder="粘贴 /give 旗帜指令或简写（如 /give @p blue_banner[banner_patterns=[{pattern:border,color:yellow}]] 或 blue:border-yellow,creeper-white）" />
+        <button id="btn-parse-give" type="button">解析 /give 指令</button>
+      </div>
+      <div class="grid-2">
+        <label>旗帜底色（原版 16 色染料）
+          <select id="banner-base"></select>
+        </label>
+        <div class="row" style="align-self:end">
+          <button id="btn-add-layer" type="button" class="primary">+ 叠加图案层</button>
+        </div>
+      </div>
+      <div id="layer-list" class="layer-list"></div>
+    </div>
+
+    <div id="panel-gradient" hidden style="display:grid;gap:12px">
+      <div class="grid-2">
+        <label>起始配色<input id="grad-top" type="color" value="#2563eb" /></label>
+        <label>结束配色<input id="grad-bottom" type="color" value="#0f172a" /></label>
+        <label>渐变方向
+          <select id="grad-dir">
+            <option value="vertical" selected>垂直由上至下</option>
+            <option value="horizontal">水平由左至右</option>
+            <option value="diagonal">对角斜向渐变</option>
+          </select>
+        </label>
+        <label>边框样式
+          <select id="border-style">
+            <option value="none">无边框</option>
+            <option value="solid" selected>单线金边 / 描边</option>
+            <option value="double">双层回纹框</option>
+            <option value="corner">四角金属角标</option>
+          </select>
+        </label>
+        <label>边框颜色<input id="border-color" type="color" value="#facc15" /></label>
+        <label>中心像素徽章
+          <select id="emblem-id"></select>
+        </label>
+        <label>徽章颜色<input id="emblem-color" type="color" value="#f8fafc" /></label>
+      </div>
+      <label class="check"><input id="chk-bayer" type="checkbox" checked /> 启用 4×4 Bayer 有序像素抖动渐变（复古 Minecraft 质感）</label>
+    </div>
+
+    <div class="preview-stage">
+      <div class="preview-box">
+        <img id="prev-cape" class="pixel" width="120" height="192" alt="披风正面预览" />
+        <span>披风正面</span>
+      </div>
+      <div class="preview-box">
+        <img id="prev-elytra" class="pixel" width="120" height="110" alt="鞘翅双翼预览" />
+        <span>匹配鞘翅双翼</span>
+      </div>
+      <div class="preview-box">
+        <img id="prev-uv" class="pixel" width="192" height="96" alt="2:1 贴图原图" />
+        <span id="prev-uv-label">64×32 UV 展开图</span>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <label>材质名称<input id="save-name" type="text" maxlength="255" value="我的旗帜披风" /></label>
+      <label>保存后穿戴到角色（可选）
+        <select id="save-char"><option value="0">仅保存到披风库</option></select>
+      </label>
+    </div>
+
+    <div class="row">
+      <button id="btn-save" class="primary" type="button">保存到衣柜并穿戴</button>
+      <button id="btn-download" type="button">下载 PNG</button>
+      <button id="btn-open-editor" type="button" hidden>在像素编辑器中精修</button>
+      <span id="status-msg" class="msg"></span>
+    </div>
+  </section>
+</div>
+
+<script>
+(() => {
+  const reqMap = new Map();
+  const hostMap = new Map();
+  let seq = 0;
+
+  let activeMode = 'banner'; // 'banner' | 'gradient_emblem'
+  let dyes = [];
+  let patterns = [];
+  let layers = [
+    { pattern: 'border', color: 'yellow' },
+    { pattern: 'creeper', color: 'white' }
+  ];
+  let lastResult = null;
+  let hasSkinEditor = false;
+  let renderSeq = 0;
+
+  function postResize() {
+    window.parent.postMessage({
+      type: 'wishingskin:resize',
+      height: Math.max(360, Math.ceil(document.documentElement.scrollHeight))
+    }, '*');
+  }
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(postResize).observe(document.documentElement);
+  }
+  window.addEventListener('load', postResize);
+
+  function applyHostContext(ctx) {
+    if (!ctx || typeof ctx !== 'object') return;
+    document.documentElement.dataset.theme = ctx.theme === 'dark' ? 'dark' : 'light';
+    if (ctx.tokens && typeof ctx.tokens === 'object') {
+      const s = document.documentElement.style;
+      const map = {
+        panel: '--panel', subtle: '--subtle', ink: '--ink', muted: '--muted', border: '--border',
+        accent: '--accent', accentHover: '--accent-hover', accentSoft: '--accent-soft',
+        buttonText: '--btn-text', radiusCard: '--radius', radiusControl: '--radius-ctl', shadowCard: '--shadow',
+        fontSans: '--font-sans', fontDisplay: '--font-display'
+      };
+      for (const [k, cssVar] of Object.entries(map)) {
+        if (typeof ctx.tokens[k] === 'string' && ctx.tokens[k]) s.setProperty(cssVar, ctx.tokens[k]);
+      }
+    }
+    if (typeof ctx.fontFaceCss === 'string') {
+      let el = document.getElementById('ws-host-fonts');
+      if (!el) { el = document.createElement('style'); el.id = 'ws-host-fonts'; document.head.appendChild(el); }
+      el.textContent = ctx.fontFaceCss;
+    }
+    if (Array.isArray(ctx.availableTools)) {
+      hasSkinEditor = ctx.availableTools.some(t => t && t.pluginId === 'wishingskin.skin-editor' && t.frontendId === 'editor');
+      document.getElementById('btn-open-editor').hidden = !(hasSkinEditor && lastResult && lastResult.pngBase64);
+    }
+    requestAnimationFrame(postResize);
+  }
+
+  window.addEventListener('message', (event) => {
+    const msg = event.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'wishingskin:context' && msg.context) { applyHostContext(msg.context); return; }
+    if (msg.type === 'wishingskin:response' && reqMap.has(msg.id)) {
+      const h = reqMap.get(msg.id); reqMap.delete(msg.id); clearTimeout(h.t);
+      h.resolve({ status: msg.status, body: msg.body });
+      return;
+    }
+    if (msg.type === 'wishingskin:host-response' && hostMap.has(msg.id)) {
+      const h = hostMap.get(msg.id); hostMap.delete(msg.id); clearTimeout(h.t);
+      if (msg.ok) h.resolve(msg.data);
+      else h.reject(Object.assign(new Error(msg.error || '操作失败'), { status: msg.status }));
+    }
+  });
+
+  function callPlugin(method, path, body) {
+    const id = 'cs-' + (++seq);
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => { reqMap.delete(id); reject(new Error('请求超时')); }, 15000);
+      reqMap.set(id, { resolve, reject, t });
+      window.parent.postMessage({ type: 'wishingskin:request', id, method, path, body }, '*');
+    });
+  }
+
+  function callHost(action, payload) {
+    const id = 'csh-' + (++seq);
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => { hostMap.delete(id); reject(new Error('宿主响应超时')); }, 15000);
+      hostMap.set(id, { resolve, reject, t });
+      window.parent.postMessage({ type: 'wishingskin:host', id, action, payload }, '*');
+    });
+  }
+
+  function setMsg(text, cls) {
+    const el = document.getElementById('status-msg');
+    el.textContent = text || '';
+    el.className = 'msg' + (cls ? ' ' + cls : '');
+  }
+
+  function pushPreview3D() {
+    if (!lastResult || !lastResult.pngBase64) return;
+    const equip = document.getElementById('back-equip').value === 'elytra' ? 'elytra' : 'cape';
+    callHost('setPreview', {
+      capePngBase64: lastResult.pngBase64,
+      backEquipment: equip,
+      model: 'default',
+      title: '披风工坊 3D 预览 (' + (equip === 'elytra' ? '鞘翅' : '披风') + ')'
+    }).catch(() => {});
+  }
+
+  function renderLayerList() {
+    const listEl = document.getElementById('layer-list');
+    listEl.innerHTML = '';
+    if (layers.length === 0) {
+      const p = document.createElement('p');
+      p.className = 'sub';
+      p.textContent = '暂无叠加图案，点击“+ 叠加图案层”或粘贴原版旗帜指令即可添加。';
+      listEl.appendChild(p);
+      return;
+    }
+    layers.forEach((layer, idx) => {
+      const row = document.createElement('div');
+      row.className = 'layer-row';
+
+      const patSel = document.createElement('select');
+      for (const pat of patterns) {
+        const opt = document.createElement('option');
+        opt.value = pat.id;
+        opt.textContent = pat.label;
+        patSel.appendChild(opt);
+      }
+      patSel.value = layer.pattern;
+      patSel.addEventListener('change', () => {
+        layers[idx].pattern = patSel.value;
+        void renderCape();
+      });
+
+      const dyeSel = document.createElement('select');
+      for (const d of dyes) {
+        const opt = document.createElement('option');
+        opt.value = d.id;
+        opt.textContent = d.label + ' (' + d.id + ')';
+        dyeSel.appendChild(opt);
+      }
+      dyeSel.value = layer.color;
+      dyeSel.addEventListener('change', () => {
+        layers[idx].color = dyeSel.value;
+        void renderCape();
+      });
+
+      const acts = document.createElement('div');
+      acts.className = 'layer-actions';
+      const upBtn = document.createElement('button');
+      upBtn.type = 'button'; upBtn.textContent = '上移'; upBtn.disabled = idx === 0;
+      upBtn.addEventListener('click', () => {
+        [layers[idx - 1], layers[idx]] = [layers[idx], layers[idx - 1]];
+        renderLayerList();
+        void renderCape();
+      });
+      const downBtn = document.createElement('button');
+      downBtn.type = 'button'; downBtn.textContent = '下移'; downBtn.disabled = idx === layers.length - 1;
+      downBtn.addEventListener('click', () => {
+        [layers[idx], layers[idx + 1]] = [layers[idx + 1], layers[idx]];
+        renderLayerList();
+        void renderCape();
+      });
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button'; delBtn.className = 'danger'; delBtn.textContent = '删除';
+      delBtn.addEventListener('click', () => {
+        layers.splice(idx, 1);
+        renderLayerList();
+        void renderCape();
+      });
+      acts.append(upBtn, downBtn, delBtn);
+      row.append(patSel, dyeSel, acts);
+      listEl.appendChild(row);
+    });
+    requestAnimationFrame(postResize);
+  }
+
+  async function renderCape() {
+    const seqNum = ++renderSeq;
+    const payload = {
+      mode: activeMode,
+      resolution: document.getElementById('cape-res').value || '64x32',
+      baseColor: document.getElementById('banner-base').value || 'blue',
+      layers,
+      colorTop: document.getElementById('grad-top').value,
+      colorBottom: document.getElementById('grad-bottom').value,
+      direction: document.getElementById('grad-dir').value,
+      bayerDither: document.getElementById('chk-bayer').checked,
+      borderStyle: document.getElementById('border-style').value,
+      borderColor: document.getElementById('border-color').value,
+      emblem: document.getElementById('emblem-id').value,
+      emblemColor: document.getElementById('emblem-color').value
+    };
+    const res = await callPlugin('POST', '/render', payload).catch(() => null);
+    if (seqNum !== renderSeq || !res || res.status !== 200 || !res.body) return;
+    lastResult = res.body;
+    if (res.body.capePreviewBase64) {
+      document.getElementById('prev-cape').src = 'data:image/png;base64,' + res.body.capePreviewBase64;
+    }
+    if (res.body.elytraPreviewBase64) {
+      document.getElementById('prev-elytra').src = 'data:image/png;base64,' + res.body.elytraPreviewBase64;
+    }
+    if (res.body.pngBase64) {
+      document.getElementById('prev-uv').src = 'data:image/png;base64,' + res.body.pngBase64;
+      document.getElementById('prev-uv-label').textContent = (res.body.resolution || '64×32') + ' UV 展开图';
+    }
+    document.getElementById('btn-open-editor').hidden = !(hasSkinEditor && lastResult && lastResult.pngBase64);
+    pushPreview3D();
+  }
+
+  document.getElementById('tab-banner').addEventListener('click', () => {
+    activeMode = 'banner';
+    document.getElementById('tab-banner').classList.add('active');
+    document.getElementById('tab-gradient').classList.remove('active');
+    document.getElementById('panel-banner').hidden = false;
+    document.getElementById('panel-gradient').hidden = true;
+    void renderCape();
+    requestAnimationFrame(postResize);
+  });
+  document.getElementById('tab-gradient').addEventListener('click', () => {
+    activeMode = 'gradient_emblem';
+    document.getElementById('tab-gradient').classList.add('active');
+    document.getElementById('tab-banner').classList.remove('active');
+    document.getElementById('panel-banner').hidden = true;
+    document.getElementById('panel-gradient').hidden = false;
+    void renderCape();
+    requestAnimationFrame(postResize);
+  });
+
+  document.getElementById('btn-add-layer').addEventListener('click', () => {
+    if (layers.length >= 12) {
+      setMsg('最多建议叠加 12 层旗帜图案', 'err');
+      return;
+    }
+    const defPat = patterns[0] ? patterns[0].id : 'border';
+    layers.push({ pattern: defPat, color: 'yellow' });
+    renderLayerList();
+    void renderCape();
+  });
+
+  document.getElementById('btn-parse-give').addEventListener('click', async () => {
+    const cmd = document.getElementById('give-input').value.trim();
+    if (!cmd) { setMsg('请先粘贴 /give 旗帜指令或简写', 'err'); return; }
+    const res = await callPlugin('POST', '/parse-banner', { command: cmd }).catch(() => null);
+    if (!res || res.status !== 200 || !res.body) {
+      setMsg((res && res.body && res.body.error) || '解析指令失败', 'err');
+      return;
+    }
+    document.getElementById('banner-base').value = res.body.baseColor || 'white';
+    layers = Array.isArray(res.body.layers) ? res.body.layers.slice(0, 12) : [];
+    renderLayerList();
+    setMsg(`已解析指令：底色 ${res.body.baseColor}，共 ${layers.length} 层图案`, 'ok');
+    void renderCape();
+  });
+
+  for (const id of ['cape-res', 'banner-base', 'grad-top', 'grad-bottom', 'grad-dir', 'chk-bayer', 'border-style', 'border-color', 'emblem-id', 'emblem-color']) {
+    document.getElementById(id).addEventListener('change', () => void renderCape());
+  }
+  document.getElementById('back-equip').addEventListener('change', pushPreview3D);
+
+  document.getElementById('btn-download').addEventListener('click', () => {
+    if (!lastResult || !lastResult.pngBase64) return;
+    const name = (document.getElementById('save-name').value.trim() || 'cape') + '.png';
+    callHost('downloadFile', { filename: name, mimeType: 'image/png', pngBase64: lastResult.pngBase64 }).catch(() => {});
+  });
+
+  document.getElementById('btn-open-editor').addEventListener('click', async () => {
+    if (!lastResult || !lastResult.pngBase64) return;
+    try {
+      await callHost('openPluginTool', {
+        pluginId: 'wishingskin.skin-editor',
+        frontendId: 'editor',
+        context: {
+          draftCape: {
+            pngBase64: lastResult.pngBase64,
+            name: (document.getElementById('save-name').value.trim() || '旗帜披风') + '（精修）',
+            nonce: 'cape-' + Date.now()
+          }
+        }
+      });
+    } catch (err) {
+      setMsg((err && err.message) || '无法打开在线皮肤编辑器', 'err');
+    }
+  });
+
+  document.getElementById('btn-save').addEventListener('click', async () => {
+    if (!lastResult || !lastResult.pngBase64) return;
+    const btn = document.getElementById('btn-save');
+    btn.disabled = true; btn.textContent = '保存中…';
+    setMsg('', '');
+    try {
+      const saved = await callHost('saveTexture', {
+        kind: 'cape',
+        name: document.getElementById('save-name').value.trim() || '我的披风',
+        model: 'default',
+        pngBase64: lastResult.pngBase64
+      });
+      const recId = saved && (saved.id || (saved.record && saved.record.id));
+      const charId = Number(document.getElementById('save-char').value) || 0;
+      const pending = !!(saved && (saved.reviewState === 'pending' || saved.pendingReview || (saved.record && saved.record.reviewState === 'pending')));
+      if (charId > 0 && recId && !pending) {
+        await callHost('applyTexture', { characterId: charId, kind: 'cape', recordId: recId, model: '' });
+        setMsg('已保存并穿戴到所选角色！', 'ok');
+      } else if (pending) {
+        setMsg('披风已提交保存，等待管理员审核后生效。', 'ok');
+      } else {
+        setMsg('披风与鞘翅贴图已保存到材质库！', 'ok');
+      }
+      callHost('notify', { message: document.getElementById('status-msg').textContent, kind: 'success' }).catch(() => {});
+      callHost('notifyMutated', { kinds: charId > 0 && !pending ? ['textures', 'characters'] : ['textures'] }).catch(() => {});
+    } catch (err) {
+      setMsg((err && err.message) || '保存失败', 'err');
+    } finally {
+      btn.disabled = false; btn.textContent = '保存到衣柜并穿戴';
+    }
+  });
+
+  async function init() {
+    window.parent.postMessage({ type: 'wishingskin:ready' }, '*');
+    const [preRes, charRes] = await Promise.allSettled([
+      callPlugin('GET', '/presets'),
+      callHost('listCharacters')
+    ]);
+    if (preRes.status === 'fulfilled' && preRes.value && preRes.value.status === 200 && preRes.value.body) {
+      const b = preRes.value.body;
+      dyes = Array.isArray(b.dyes) ? b.dyes : [];
+      patterns = Array.isArray(b.patterns) ? b.patterns : [];
+      const baseSel = document.getElementById('banner-base');
+      baseSel.innerHTML = '';
+      for (const d of dyes) {
+        const opt = document.createElement('option');
+        opt.value = d.id;
+        opt.textContent = d.label + ' (' + d.id + ')';
+        baseSel.appendChild(opt);
+      }
+      baseSel.value = 'blue';
+
+      const embSel = document.getElementById('emblem-id');
+      embSel.innerHTML = '';
+      for (const em of (b.emblems || [])) {
+        const opt = document.createElement('option');
+        opt.value = em.id;
+        opt.textContent = em.label;
+        embSel.appendChild(opt);
+      }
+      embSel.value = 'crown';
+    }
+    if (charRes.status === 'fulfilled' && charRes.value && Array.isArray(charRes.value.characters)) {
+      const cSel = document.getElementById('save-char');
+      for (const c of charRes.value.characters) {
+        const opt = document.createElement('option');
+        opt.value = String(c.id);
+        opt.textContent = c.name;
+        cSel.appendChild(opt);
+      }
+    }
+    renderLayerList();
+    void renderCape();
+  }
+
+  void init();
+})();
+</script>
+</body>
+</html>

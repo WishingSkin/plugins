@@ -44,6 +44,8 @@ func handleRequest(ctx context.Context, req sdk.RuntimeRequest) (any, error) {
 		return routeCard(ctx, cfg, req), nil
 	case req.Method == http.MethodGet && req.Path == "/info":
 		return routeInfo(ctx, cfg), nil
+	case req.Method == http.MethodPost && req.Path == "/poster":
+		return routePoster(ctx, req), nil
 	default:
 		return errResp(404, "not found"), nil
 	}
@@ -327,4 +329,375 @@ func errResp(status int, msg string) sdk.RuntimeResponse {
 func mustJSON(v any) json.RawMessage {
 	b, _ := json.Marshal(v)
 	return json.RawMessage(b)
+}
+
+type posterRequest struct {
+	SkinPngBase64 string `json:"skinPngBase64"`
+	CapePngBase64 string `json:"capePngBase64"`
+	CharacterName string `json:"characterName"`
+	Model         string `json:"model"`
+	View          string `json:"view"`
+	Scale         int    `json:"scale"`
+	Title         string `json:"title"`
+	ShowTitle     bool   `json:"showTitle"`
+	WithOuter     *bool  `json:"withOuter"`
+}
+
+func decodeBase64PNG(raw string) (*image.NRGBA, error) {
+	trimmed := strings.TrimSpace(raw)
+	if idx := strings.Index(trimmed, "base64,"); idx >= 0 && strings.HasPrefix(strings.ToLower(trimmed[:idx]), "data:") {
+		trimmed = trimmed[idx+7:]
+	}
+	if trimmed == "" {
+		return nil, errors.New("empty png payload")
+	}
+	if len(trimmed) > 3*1024*1024 {
+		return nil, errors.New("png payload exceeds limit")
+	}
+	b, err := base64.StdEncoding.DecodeString(trimmed)
+	if err != nil {
+		return nil, errors.New("invalid base64 png")
+	}
+	return skinpng.DecodePNG(b)
+}
+
+func validateCapeImageDimensions(w, h int) error {
+	if w < 64 || w > 1024 || (w&(w-1)) != 0 || h != w/2 {
+		return errors.New("披风尺寸须为 64 到 1024 之间 2 的幂宽度且比例为 2:1")
+	}
+	return nil
+}
+
+func routePoster(ctx context.Context, req sdk.RuntimeRequest) sdk.RuntimeResponse {
+	var in posterRequest
+	if len(req.Body) == 0 || json.Unmarshal(req.Body, &in) != nil {
+		return errResp(400, "请求 JSON 无效")
+	}
+
+	view := strings.ToLower(strings.TrimSpace(in.View))
+	switch view {
+	case "", "both":
+		view = "both"
+	case "front", "back":
+	default:
+		return errResp(400, "view 仅支持 front、back 或 both")
+	}
+
+	scale := in.Scale
+	if scale == 0 {
+		scale = 12
+	}
+	scale = min(24, max(6, scale))
+
+	withOuter := true
+	if in.WithOuter != nil {
+		withOuter = *in.WithOuter
+	}
+
+	model := strings.ToLower(strings.TrimSpace(in.Model))
+	if model != "" && model != "default" && model != "slim" {
+		return errResp(400, "model 仅支持 default 或 slim")
+	}
+
+	var skin *image.NRGBA
+	var cape *image.NRGBA
+	var title string
+
+	if strings.TrimSpace(in.SkinPngBase64) != "" {
+		decoded, err := decodeBase64PNG(in.SkinPngBase64)
+		if err != nil {
+			return errResp(400, "皮肤 PNG 解析失败: "+err.Error())
+		}
+		if err := skinpng.ValidateSkinDimensions(decoded.Bounds().Dx(), decoded.Bounds().Dy()); err != nil {
+			return errResp(400, err.Error())
+		}
+		skin = decoded
+	}
+
+	if strings.TrimSpace(in.CapePngBase64) != "" {
+		decoded, err := decodeBase64PNG(in.CapePngBase64)
+		if err != nil {
+			return errResp(400, "披风 PNG 解析失败: "+err.Error())
+		}
+		if err := validateCapeImageDimensions(decoded.Bounds().Dx(), decoded.Bounds().Dy()); err != nil {
+			return errResp(400, err.Error())
+		}
+		cape = decoded
+	}
+
+	if charName := strings.TrimSpace(in.CharacterName); charName != "" && (skin == nil || cape == nil) {
+		if !charNamePattern.MatchString(charName) {
+			return errResp(400, "invalid character name")
+		}
+		hc, err := hostclient.FromEnv()
+		if err != nil {
+			return errResp(503, "host api unavailable")
+		}
+		ch, err := hc.CharacterByName(ctx, charName)
+		if err != nil {
+			var apiErr *hostclient.APIError
+			if errors.As(err, &apiErr) {
+				return errResp(apiErr.Status, apiErr.Message)
+			}
+			return errResp(503, "unable to fetch character")
+		}
+		if model == "" && ch.Model == "slim" {
+			model = "slim"
+		}
+		if title == "" {
+			title = ch.Name
+		}
+		if skin == nil && ch.SkinHash != "" {
+			if rawPNG, err := hc.TextureBytes(ctx, ch.SkinHash, 0); err == nil {
+				if decoded, err := skinpng.DecodePNG(rawPNG); err == nil {
+					skin = decoded
+				}
+			}
+		}
+		if cape == nil && ch.CapeHash != "" {
+			if rawPNG, err := hc.TextureBytes(ctx, ch.CapeHash, 0); err == nil {
+				if decoded, err := skinpng.DecodePNG(rawPNG); err == nil {
+					if validateCapeImageDimensions(decoded.Bounds().Dx(), decoded.Bounds().Dy()) == nil {
+						cape = decoded
+					}
+				}
+			}
+		}
+	}
+
+	if skin == nil && cape == nil {
+		return errResp(400, "请提供角色名或材质 PNG 数据")
+	}
+
+	slim := model == "slim"
+	if skin == nil {
+		skin = defaultMannequinSkin(slim)
+	}
+	if strings.TrimSpace(in.Title) != "" {
+		title = strings.TrimSpace(in.Title)
+	}
+
+	poster := composeCharacterPoster(skin, cape, slim, withOuter, view, scale, title, in.ShowTitle)
+	raw, err := skinpng.EncodePNG(poster)
+	if err != nil {
+		return errResp(500, "海报编码失败")
+	}
+	return sdk.RuntimeResponse{
+		Status:       200,
+		ContentType:  "image/png",
+		BodyBase64:   base64.StdEncoding.EncodeToString(raw),
+		CacheControl: "no-store",
+		ETag:         makeETag(raw),
+	}
+}
+
+func composeCharacterPoster(skin, cape *image.NRGBA, slim, withOuter bool, view string, scale int, title string, showTitle bool) *image.NRGBA {
+	bodyW := 16 * scale
+	bodyH := 32 * scale
+	pad := scale * 2
+	gap := scale * 3
+
+	badgeText := ""
+	if showTitle {
+		badgeText = sanitizePosterASCII(title)
+	}
+	badgeScale := max(1, scale/4)
+	badgeH := 0
+	badgeW := 0
+	if badgeText != "" {
+		glyphCols := len(badgeText)*6 - 1
+		badgeW = glyphCols*badgeScale + scale*3
+		badgeH = 7*badgeScale + scale*2
+	}
+
+	contentW := bodyW
+	if view == "both" {
+		contentW = bodyW*2 + gap
+	}
+	canvasW := pad*2 + max(contentW, badgeW)
+	extraBottom := 0
+	if badgeH > 0 {
+		extraBottom = scale + badgeH
+	}
+	canvasH := pad*2 + bodyH + extraBottom
+	canvas := image.NewNRGBA(image.Rect(0, 0, canvasW, canvasH))
+
+	renderPanel := func(back bool) *image.NRGBA {
+		panel := image.NewNRGBA(image.Rect(0, 0, bodyW, bodyH))
+		if back {
+			body := skinpng.RenderBodyBack(skin, scale, slim, withOuter)
+			blitImageOver(panel, body, 0, 0)
+			if cape != nil {
+				cs := max(1, cape.Bounds().Dx()/64)
+				blitSubScaledOver(panel, cape, 3*scale, 8*scale, 10*scale, 16*scale, 1*cs, 1*cs, 10*cs, 16*cs)
+			}
+			return panel
+		}
+		if cape != nil {
+			cs := max(1, cape.Bounds().Dx()/64)
+			blitSubScaledOver(panel, cape, 3*scale, 8*scale, 10*scale, 16*scale, 1*cs, 1*cs, 10*cs, 16*cs)
+		}
+		body := skinpng.RenderBodyFront(skin, scale, slim, withOuter)
+		blitImageOver(panel, body, 0, 0)
+		return panel
+	}
+
+	startX := (canvasW - contentW) / 2
+	switch view {
+	case "front":
+		blitImageOver(canvas, renderPanel(false), startX, pad)
+	case "back":
+		blitImageOver(canvas, renderPanel(true), startX, pad)
+	default:
+		blitImageOver(canvas, renderPanel(false), startX, pad)
+		blitImageOver(canvas, renderPanel(true), startX+bodyW+gap, pad)
+	}
+
+	if badgeText != "" && badgeH > 0 {
+		bx := (canvasW - badgeW) / 2
+		by := pad + bodyH + scale
+		drawPosterBadge(canvas, bx, by, badgeW, badgeH, badgeScale, badgeText)
+	}
+	return canvas
+}
+
+func blitImageOver(dst, src *image.NRGBA, dx, dy int) {
+	b := src.Bounds()
+	for py := range b.Dy() {
+		for px := range b.Dx() {
+			c := src.NRGBAAt(b.Min.X+px, b.Min.Y+py)
+			if c.A != 0 {
+				blendPixelOver(dst, dx+px, dy+py, c)
+			}
+		}
+	}
+}
+
+func blitSubScaledOver(dst, src *image.NRGBA, dx, dy, dw, dh, sx, sy, sw, sh int) {
+	if dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0 {
+		return
+	}
+	for py := range dh {
+		uy := sy + (py*sh)/dh
+		for px := range dw {
+			ux := sx + (px*sw)/dw
+			c := src.NRGBAAt(ux, uy)
+			if c.A != 0 {
+				blendPixelOver(dst, dx+px, dy+py, c)
+			}
+		}
+	}
+}
+
+func blendPixelOver(dst *image.NRGBA, x, y int, sc color.NRGBA) {
+	if !image.Pt(x, y).In(dst.Bounds()) || sc.A == 0 {
+		return
+	}
+	dc := dst.NRGBAAt(x, y)
+	if sc.A == 255 || dc.A == 0 {
+		dst.SetNRGBA(x, y, sc)
+		return
+	}
+	sa := uint32(sc.A)
+	da := uint32(dc.A)
+	outANum := sa*255 + da*(255-sa)
+	outA := uint8((outANum + 127) / 255)
+	if outA == 0 {
+		dst.SetNRGBA(x, y, color.NRGBA{})
+		return
+	}
+	r := (uint32(sc.R)*sa*255 + uint32(dc.R)*da*(255-sa) + outANum/2) / outANum
+	g := (uint32(sc.G)*sa*255 + uint32(dc.G)*da*(255-sa) + outANum/2) / outANum
+	b := (uint32(sc.B)*sa*255 + uint32(dc.B)*da*(255-sa) + outANum/2) / outANum
+	dst.SetNRGBA(x, y, color.NRGBA{R: uint8(r), G: uint8(g), B: uint8(b), A: outA})
+}
+
+var posterFont5x7 = map[rune][7]uint8{
+	'A': {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11},
+	'B': {0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E},
+	'C': {0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E},
+	'D': {0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E},
+	'E': {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F},
+	'F': {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10},
+	'G': {0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F},
+	'H': {0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11},
+	'I': {0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E},
+	'J': {0x07, 0x02, 0x02, 0x02, 0x12, 0x12, 0x0C},
+	'K': {0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11},
+	'L': {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F},
+	'M': {0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11},
+	'N': {0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11},
+	'O': {0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E},
+	'P': {0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10},
+	'Q': {0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D},
+	'R': {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11},
+	'S': {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E},
+	'T': {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04},
+	'U': {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E},
+	'V': {0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04},
+	'W': {0x11, 0x11, 0x11, 0x15, 0x15, 0x1B, 0x11},
+	'X': {0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11},
+	'Y': {0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04},
+	'Z': {0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F},
+	'0': {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E},
+	'1': {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E},
+	'2': {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F},
+	'3': {0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E},
+	'4': {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02},
+	'5': {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E},
+	'6': {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E},
+	'7': {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08},
+	'8': {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E},
+	'9': {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C},
+	'-': {0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00},
+	'_': {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1F},
+	'.': {0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C},
+	':': {0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00},
+	' ': {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
+}
+
+func sanitizePosterASCII(raw string) string {
+	var b strings.Builder
+	for _, r := range strings.ToUpper(strings.TrimSpace(raw)) {
+		if _, ok := posterFont5x7[r]; ok {
+			b.WriteRune(r)
+			if b.Len() >= 20 {
+				break
+			}
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func drawPosterBadge(dst *image.NRGBA, x, y, w, h, scale int, text string) {
+	bg := color.NRGBA{R: 15, G: 23, B: 42, A: 215}
+	fg := color.NRGBA{R: 248, G: 250, B: 252, A: 255}
+	for py := range h {
+		for px := range w {
+			if (px == 0 || px == w-1) && (py == 0 || py == h-1) {
+				continue
+			}
+			blendPixelOver(dst, x+px, y+py, bg)
+		}
+	}
+	textW := (len(text)*6 - 1) * scale
+	startX := x + (w-textW)/2
+	startY := y + (h-7*scale)/2
+	for idx, r := range text {
+		glyph := posterFont5x7[r]
+		gx := startX + idx*6*scale
+		for row := range 7 {
+			bits := glyph[row]
+			for col := range 5 {
+				if (bits>>(4-col))&1 == 0 {
+					continue
+				}
+				for sy := range scale {
+					for sx := range scale {
+						blendPixelOver(dst, gx+col*scale+sx, startY+row*scale+sy, fg)
+					}
+				}
+			}
+		}
+	}
 }

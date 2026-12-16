@@ -114,6 +114,20 @@
   </section>
 
   <section class="card">
+    <h2>拉取上游可用模型列表</h2>
+    <p class="muted">直接从当前已保存配置（或临时输入的测试地址）拉取上游可用模型 ID，便于核对模型名拼写。</p>
+    <div class="row">
+      <select id="m-target">
+        <option value="llm">纯文本 LLM 接口</option>
+        <option value="image">云端生图接口</option>
+      </select>
+      <button id="m-fetch-btn" type="button">拉取模型列表</button>
+      <span id="m-status" class="muted"></span>
+    </div>
+    <div id="m-list" class="row" style="gap:6px"></div>
+  </section>
+
+  <section class="card">
     <div class="row" style="justify-content:space-between">
       <h2>近期生成记录（最多保留 50 条）</h2>
       <button id="clear-btn" type="button">清空记录</button>
@@ -412,6 +426,38 @@
   document.getElementById('clear-btn').addEventListener('click', async () => {
     await callPlugin('POST', '/admin/clear-logs');
     await refresh();
+  });
+
+  document.getElementById('m-fetch-btn').addEventListener('click', async () => {
+    const target = document.getElementById('m-target').value;
+    const statusEl = document.getElementById('m-status');
+    const listEl = document.getElementById('m-list');
+    const btn = document.getElementById('m-fetch-btn');
+    btn.disabled = true;
+    btn.textContent = '拉取中…';
+    statusEl.textContent = '正在向上游请求 /models…';
+    listEl.innerHTML = '';
+    try {
+      const res = await callPlugin('POST', '/admin/models', { target }, undefined, 65000);
+      if (res.status !== 200) {
+        statusEl.textContent = (res.body && res.body.error) || '拉取失败';
+        return;
+      }
+      const models = (res.body && Array.isArray(res.body.models)) ? res.body.models : [];
+      statusEl.textContent = models.length > 0 ? `共获取 ${models.length} 个模型` : '接口已返回空列表';
+      for (const m of models.slice(0, 40)) {
+        const pill = document.createElement('span');
+        pill.className = 'pill off';
+        pill.textContent = m;
+        listEl.appendChild(pill);
+      }
+    } catch (err) {
+      statusEl.textContent = (err && err.message) || '拉取模型列表超时';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '拉取模型列表';
+      requestAnimationFrame(postResize);
+    }
   });
 
   void refresh();

@@ -530,24 +530,24 @@ func callExternalWebhook(ctx context.Context, cfg moderationConfig, hook sdk.Hoo
 	}
 }
 
-func newSafeWebhookClient(rawURL string) (*http.Client, error) {
-	u, err := url.Parse(rawURL)
-	if err != nil || len(rawURL) > 2048 || u.Host == "" || u.User != nil || u.Fragment != "" {
-		return nil, errors.New("invalid webhook URL")
-	}
-	host := strings.ToLower(u.Hostname())
-	isLoopbackHost := host == "localhost" || host == "127.0.0.1" || host == "::1"
-	if u.Scheme != "https" && !(u.Scheme == "http" && isLoopbackHost) {
-		return nil, errors.New("webhook URL must use https or loopback http")
-	}
+var safeWebhookTransport = newSafeWebhookTransport()
 
-	dialer := &net.Dialer{Timeout: webhookTimeout}
-	transport := &http.Transport{
+func newSafeWebhookTransport() *http.Transport {
+	dialer := &net.Dialer{Timeout: webhookTimeout, KeepAlive: 30 * time.Second}
+	return &http.Transport{
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          16,
+		MaxIdleConnsPerHost:   4,
+		IdleConnTimeout:       60 * time.Second,
+		TLSHandshakeTimeout:   5 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			h, p, err := net.SplitHostPort(addr)
 			if err != nil {
 				return nil, err
 			}
+			host := strings.ToLower(h)
+			isLoopbackHost := host == "localhost" || host == "127.0.0.1" || host == "::1"
 			ips, err := net.DefaultResolver.LookupIPAddr(ctx, h)
 			if err != nil || len(ips) == 0 {
 				return nil, errors.New("dns resolution failed")
@@ -565,9 +565,22 @@ func newSafeWebhookClient(rawURL string) (*http.Client, error) {
 			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), p))
 		},
 	}
+}
+
+func newSafeWebhookClient(rawURL string) (*http.Client, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil || len(rawURL) > 2048 || u.Host == "" || u.User != nil || u.Fragment != "" {
+		return nil, errors.New("invalid webhook URL")
+	}
+	host := strings.ToLower(u.Hostname())
+	isLoopbackHost := host == "localhost" || host == "127.0.0.1" || host == "::1"
+	if u.Scheme != "https" && !(u.Scheme == "http" && isLoopbackHost) {
+		return nil, errors.New("webhook URL must use https or loopback http")
+	}
+
 	return &http.Client{
 		Timeout:   webhookTimeout,
-		Transport: transport,
+		Transport: safeWebhookTransport,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},

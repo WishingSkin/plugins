@@ -1,0 +1,27 @@
+{
+  "manifest": {
+    "id": "wishingskin.cape-studio",
+    "name": "披风与鞘翅工坊",
+    "description": "将 Minecraft 原版 16 色旗帜与 40 种图腾图案、/give 指令或渐变 Bayer 抖动徽章一键渲染为 64×32~256×128 披风与匹配鞘翅贴图。",
+    "version": "0.1.0",
+    "settingsNamespace": "wishingskin.cape-studio",
+    "migrationVersion": 0,
+    "permissions": ["routes.user", "user.frontend"],
+    "settings": []
+  },
+  "protocol": 2,
+  "routes": [
+    { "method": "GET", "path": "/presets", "access": "user" },
+    { "method": "POST", "path": "/parse-banner", "access": "user" },
+    { "method": "POST", "path": "/render", "access": "user" }
+  ],
+  "userFrontends": [
+    {
+      "id": "studio",
+      "label": "披风与鞘翅工坊",
+      "description": "原版旗帜 /give 指令转披风，以及渐变 Bayer 抖动与像素徽章披风/鞘翅制作台。",
+      "slot": "user.tools",
+      "path": "studio.html"
+    }
+  ]
+}

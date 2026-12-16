@@ -3,7 +3,7 @@
 > [!NOTE]
 > 本插件当前处于 `0.1.0-beta.1` 测试版阶段，视觉生成算法与前端交互仍在持续打磨中。
 
-通过自然语言描述生成标准 64×64 Minecraft 皮肤，支持纯文本 D2-Strict 分面像素精绘、云端图像 B2-v2 正交投影与外部专用算力节点，内置 UV 合规清洗、每日限额、提交冷却与站点积分结算。
+通过自然语言描述生成标准 64×64 Minecraft 皮肤以及 64×32 / 128×64 / 256×128 披风与匹配鞘翅，支持多协议模型列表拉取、多草案并行生成与择一投影结算、纯文本 D2-Strict 分面像素精绘、云端图像 B2-v2 正交投影与外部专用算力节点，并可一键流转至 `wishingskin.skin-editor` 精修或 `wishingskin.render-card` 导出透明背景海报。
 
 - **插件标识**：`wishingskin.ai-skin`
 - **当前版本**：`0.1.0-beta.1`（Pre-release）
@@ -14,14 +14,15 @@
 
 ## 生成引擎模式
 
-- **纯文本 AI 像素精绘 (`structured_llm`)**：支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 与 Google Gemini 协议，以及非流式 JSON / SSE 流式 / NDJSON 响应自动适配；默认使用 `pixel_grid`（D2-Strict 分面像素网格直绘），并兼容旧版 `recipe` 结构模板，自动剥离推理模型的 `<think>`/`<reasoning>` 输出并抽取有效 JSON。
-- **云端图像正交投影 (`image_api`)**：支持 OpenAI Images (`/images/generations` & `/images/edits`)、OpenAI Responses (`image_generation` 工具)、OpenAI Chat 多模态出图以及 Google Gemini / Imagen (`:generateContent` & `:predict`) 协议；自动兼容 `b64_json`、图片 URL 下载、原始 `image/*` 二进制、SSE 流式帧与网关异步轮询；默认采用 `ortho_b2`（生成正交前后双视图并执行 36 色量化投影），也支持针对专门微调 UV 模型的 `direct_uv`。
-- **外部专用算力节点 (`async_worker`)**：对接自定义 HTTP 推理节点（支持同步 PNG 响应或异步任务轮询）。
-- **内置免密钥本地演示引擎 (`local_demo`)**：管理员开启 `allow_local_fallback` 后，可在无外部 API 时按关键词配色演示生成流程。
+- **纯文本 AI 像素精绘 (`structured_llm`)**：支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 与 Google Gemini 协议，以及非流式 JSON / SSE 流式 / NDJSON 响应自动适配；皮肤模式默认使用 `pixel_grid`（D2-Strict 分面像素网格直绘）并兼容 `recipe` 模板，披风模式支持 AI 输出 `10×16` 纹章阵列并自动生成匹配鞘翅与侧面边缘。
+- **云端图像正交投影 (`image_api`)**：支持 OpenAI Images、OpenAI Responses、OpenAI Chat 多模态出图以及 Google Gemini / Imagen 协议；支持一次并行生成 **2–3 版草案**（任务进入 `awaiting_selection` 状态且**选定前不扣费**），由用户对比后调用 `POST /jobs/select` 完成投影/清洗与单次积分结算；同时支持将艺术插画自动裁切量化至 `64×32`~`256×128` 披风与鞘翅双 UV。
+- **外部专用算力节点 (`async_worker`)**：对接自定义 HTTP 推理节点（支持透传 `assetKind`、`width`、`height` 及异步轮询）。
+- **内置免密钥本地演示引擎 (`local_demo`)**：管理员开启 `allow_local_fallback` 后，可在无外部 API 时演示合成皮肤及多分辨率披风/鞘翅。
+- **跨工具联动**：工作台探测到宿主的 `wishingskin.skin-editor` 或 `wishingskin.render-card` 时，支持分别传送皮肤/披风草稿进行像素精修，或通过 `draftPoster` 上下文一键生成透明背景角色海报。
 
 ## 用户自带 API Key (BYOK) 与多协议适配
 
-管理员开启 `allow_byok` 后，登录用户可在工作台「自带 API Key (BYOK)」面板中临时填写自己的文本模型（`structured_llm`）或图像模型（`image_api`）接口地址、模型名称与 API Key，并可通过 `POST /byok/test` 验证连通性及协议兼容性：
+管理员开启 `allow_byok` 后，登录用户可在工作台「自带 API Key (BYOK)」面板中临时填写自己的文本模型（`structured_llm`）或图像模型（`image_api`）接口地址、模型名称与 API Key，可通过 `POST /models` 一键拉取可用模型列表，并通过 `POST /byok/test` 验证连通性及协议兼容性（后台管理页同样支持通过 `POST /admin/models` 探测当前配置的可选模型）：
 
 - **免密存储边界**：BYOK 密钥仅存在于工作台 `sandbox="allow-scripts"` 页面的 JS 内存与单次请求载荷中，不写入 `localStorage`、宿主数据库或运行日志；上游错误提示中的密钥会自动替换为 `[REDACTED]`。
 - **SSRF 安全限制**：BYOK 强制使用 `strictPublicHTTPS` 模式，**仅允许公网 `https://` 地址**，始终拦截 `http://`、本机回环（`localhost` / `127.0.0.1` / `::1`）、局域网私网段、链路本地/元数据保留 IP 及 HTTP 重定向（不受 `allow_private_worker` 影响）。
@@ -41,13 +42,16 @@
 | 方法 | 路径 | 访问级别 | 说明 |
 | --- | --- | --- | --- |
 | `GET` | `/config` | `user` | 获取当前用户可用引擎、限额、冷却及 BYOK 开关策略 |
-| `POST` | `/generate` | `user` | 提交 AI 皮肤生成请求（支持附带当次 `byok` 参数） |
+| `POST` | `/generate` | `user` | 提交 AI 皮肤或披风生成请求（支持 `assetKind`、`capeResolution`、`candidateCount` 与当次 `byok`） |
+| `POST` | `/jobs/select` | `user` | 从多草案挑选一版完成 UV 投影校验并执行单次积分结算 |
+| `POST` | `/models` | `user` | 在 BYOK 模式下向上游请求可用模型列表 |
 | `POST` | `/byok/test` | `user` | 测试用户 BYOK 接口连通性与 JSON/图像解析兼容性 |
 | `GET` | `/jobs` | `user` | 轮询进行中的异步生成任务状态 |
 | `GET` | `/history` | `user` | 读取用户最近生成记录 |
 | `POST` | `/history/delete` | `user` | 删除指定历史生成记录 |
-| `POST` | `/save` | `user` | 将生成皮肤保存至站点材质库（可选公开）并穿戴 |
+| `POST` | `/save` | `user` | 将生成皮肤或披风保存至站点材质库（可选公开）并穿戴 |
 | `GET` | `/admin/status` | `admin` | 查看各引擎连通配置与插件运行状态 |
+| `POST` | `/admin/models` | `admin` | 管理员拉取已配置或测试地址的上游模型列表 |
 | `POST` | `/admin/test` | `admin` | 在管理端验证当前配置引擎连通性 |
 | `POST` | `/admin/clear-logs` | `admin` | 清空插件运行日志 |
 

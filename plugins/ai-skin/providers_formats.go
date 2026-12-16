@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/WishingSkin/plugins/shared/skinpng"
@@ -268,6 +269,9 @@ func defaultImageModelForFormat(cfgModel, format string) string {
 func generateStructuredLLM(ctx context.Context, cfg aiConfig, in aiGenerateInput) (aiGenerateOutput, error) {
 	format := resolveLLMFormat(cfg.LLMAPIFormat, cfg.LLMApiURL)
 	modelName := defaultLLMModelForFormat(cfg.LLMModel, format)
+	if in.AssetKind == assetKindCape {
+		return generateStructuredLLMCape(ctx, cfg, modelName, in)
+	}
 	if cfg.LLMRenderMode == "recipe" || (in.BaseRecipe != nil && in.BasePixelSpec == nil) {
 		return generateStructuredLLMRecipe(ctx, cfg, modelName, in)
 	}
@@ -1172,19 +1176,27 @@ func extractGeminiCandidatesText(cands []any) string {
 // Image generation across OpenAI Images / Responses / Chat-to-Image / Gemini
 // ============================================================================
 
-func generateImageAPI(ctx context.Context, cfg aiConfig, in aiGenerateInput) (aiGenerateOutput, error) {
+func fetchSingleImageAPIRaw(ctx context.Context, cfg aiConfig, in aiGenerateInput, promptSuffix string) (*image.NRGBA, bool, error) {
 	format := resolveImageFormat(cfg.ImageAPIFormat, cfg.ImageApiURL)
 	respMode := normalizeImageResponseMode(cfg.ImageResponseMode)
 	allowPrivate := cfg.AllowPrivateWorker && !cfg.BYOKActive
 	strictPublic := cfg.BYOKActive
 
-	isDirectUV := cfg.ImageAPIMode == "direct_uv"
+	isDirectUV := cfg.ImageAPIMode == "direct_uv" || in.AssetKind == assetKindCape
 	modelName := defaultImageModelForFormat(cfg.ImageModel, format)
-	fullPrompt := buildImagePrompt(in, isDirectUV)
+	var fullPrompt string
+	if in.AssetKind == assetKindCape {
+		fullPrompt = buildCapeImagePrompt(in)
+	} else {
+		fullPrompt = buildImagePrompt(in, cfg.ImageAPIMode == "direct_uv")
+	}
+	if promptSuffix != "" {
+		fullPrompt += " " + promptSuffix
+	}
 
 	var editImageBytes []byte
 	var editImageName string
-	if in.BaseSkin != nil {
+	if in.BaseSkin != nil && in.AssetKind != assetKindCape {
 		if isDirectUV {
 			editImageBytes = UpscaleSkinForEditPNG(in.BaseSkin)
 			editImageName = "base-skin.png"
@@ -1213,14 +1225,27 @@ func generateImageAPI(ctx context.Context, cfg aiConfig, in aiGenerateInput) (ai
 		imgBytes, err = callOpenAIImages(ctx, cfg, modelName, fullPrompt, in.Model == "slim", isDirectUV, editImageBytes, editImageName, respMode, allowPrivate, strictPublic)
 	}
 	if err != nil {
-		return aiGenerateOutput{}, err
+		return nil, isDirectUV, err
 	}
 
 	decoded, err := decodeSupportedImage(imgBytes)
 	if err != nil {
+		return nil, isDirectUV, err
+	}
+	return skinpng.ToNRGBA(decoded), isDirectUV, nil
+}
+
+func generateImageAPI(ctx context.Context, cfg aiConfig, in aiGenerateInput) (aiGenerateOutput, error) {
+	nrgba, isDirectUV, err := fetchSingleImageAPIRaw(ctx, cfg, in, "")
+	if err != nil {
 		return aiGenerateOutput{}, err
 	}
-	nrgba := skinpng.ToNRGBA(decoded)
+	if in.AssetKind == assetKindCape {
+		return aiGenerateOutput{
+			Image:   nrgba,
+			Summary: "图像模型披风生成：" + truncateRunes(in.Prompt, 32),
+		}, nil
+	}
 	if !isDirectUV && LooksLikeOrthoTurnaround(nrgba) {
 		projected, projErr := ProjectOrthoTurnaroundToSkin(nrgba, in.Model == "slim", 36)
 		if projErr != nil {
@@ -1235,6 +1260,89 @@ func generateImageAPI(ctx context.Context, cfg aiConfig, in aiGenerateInput) (ai
 		Image:   nrgba,
 		Summary: "图像模型生成：" + truncateRunes(in.Prompt, 36),
 	}, nil
+}
+
+func generateImageAPICandidates(ctx context.Context, cfg aiConfig, in aiGenerateInput, count int) ([]aiCandidateDraft, error) {
+	if count < 1 {
+		count = 1
+	} else if count > 3 {
+		count = 3
+	}
+	hints := []string{
+		"(draft variation A: primary balanced composition)",
+		"(draft variation B: alternate lighting contrast and detail accents)",
+		"(draft variation C: subtle palette nuance and clean silhouette)",
+	}
+	type slotResult struct {
+		draft aiCandidateDraft
+		ok    bool
+		err   error
+	}
+	results := make([]slotResult, count)
+	var wg sync.WaitGroup
+	for i := range count {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			nrgba, _, err := fetchSingleImageAPIRaw(ctx, cfg, in, hints[idx])
+			if err != nil || nrgba == nil {
+				results[idx] = slotResult{err: err}
+				return
+			}
+			rawPNG, encErr := skinpng.EncodePNG(nrgba)
+			if encErr != nil {
+				results[idx] = slotResult{err: encErr}
+				return
+			}
+			// Lightweight <= 384px thumbnail for responsive draft card display
+			thumb := nrgba
+			tb := nrgba.Bounds()
+			if tb.Dx() > 384 || tb.Dy() > 384 {
+				scale := float64(384) / float64(max(tb.Dx(), tb.Dy()))
+				tw := max(1, int(float64(tb.Dx())*scale))
+				th := max(1, int(float64(tb.Dy())*scale))
+				thumb = skinpng.ScaleNearest(nrgba, tw, th)
+			}
+			thumbPNG, _ := skinpng.EncodePNG(thumb)
+			if len(thumbPNG) == 0 {
+				thumbPNG = rawPNG
+			}
+			looksOrtho := in.AssetKind != assetKindCape && LooksLikeOrthoTurnaround(nrgba)
+			results[idx] = slotResult{
+				ok: true,
+				draft: aiCandidateDraft{
+					Index:         idx,
+					Label:         fmt.Sprintf("草案 #%d", idx+1),
+					PreviewBase64: base64.StdEncoding.EncodeToString(thumbPNG),
+					LooksOrtho:    looksOrtho,
+					rawPNG:        rawPNG,
+				},
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	drafts := make([]aiCandidateDraft, 0, count)
+	var firstErr error
+	for _, r := range results {
+		if r.ok {
+			drafts = append(drafts, r.draft)
+		} else if firstErr == nil && r.err != nil {
+			firstErr = r.err
+		}
+	}
+	if len(drafts) == 0 {
+		if firstErr != nil {
+			return nil, firstErr
+		}
+		return nil, errors.New("多草案生成均未返回有效图像（未扣费）")
+	}
+	// Re-index cleanly 0..k-1
+	for i := range drafts {
+		drafts[i].Index = i
+		drafts[i].Label = fmt.Sprintf("草案 #%d", i+1)
+	}
+	return drafts, nil
 }
 
 func buildImagePrompt(in aiGenerateInput, isDirectUV bool) string {

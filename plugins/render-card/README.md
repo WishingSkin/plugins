@@ -1,6 +1,6 @@
 # 角色渲染与玩家名片 (`wishingskin.render-card`)
 
-提供角色头像、全身渲染图与玩家 SVG 名片公开端点，并在用户端提供可视化名片与 Markdown 嵌入链接生成器。
+提供角色头像、全身渲染图、玩家 SVG 名片公开端点与带 Alpha 透明通道高清角色海报导出，支持与 `wishingskin.ai-skin` 通过 `draftPoster` 上下文跨插件联动导出。
 
 - **插件标识**：`wishingskin.render-card`
 - **当前版本**：`0.1.0`
@@ -21,6 +21,7 @@
 | `GET` | `/body` | `public` | 返回角色全身正面渲染图 |
 | `GET` | `/card` | `public` | 返回可嵌入论坛或 README 的玩家 SVG 名片 |
 | `GET` | `/info` | `user` | 返回当前登录用户的可用角色列表与拼装好的公开链接预览 |
+| `POST` | `/poster` | `user` | 生成透明背景高清角色海报（支持正/背/双视图、已穿戴或草稿披风叠加及可选 ASCII 像素铭牌） |
 
 ## 配置项
 

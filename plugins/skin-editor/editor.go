@@ -15,37 +15,76 @@ import (
 type skinTemplate struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
+	Kind      string `json:"kind"`
 	Model     string `json:"model"`
 	PNGBase64 string `json:"pngBase64"`
 }
 
-func handleRequest(_ context.Context, req sdk.RuntimeRequest) (any, error) {
+func handleRequest(ctx context.Context, req sdk.RuntimeRequest) (any, error) {
 	if req.Kind != "route" {
 		return errResp(400, "unsupported request"), nil
 	}
-	if req.Method == http.MethodGet && req.Path == "/templates" {
+	switch {
+	case req.Method == http.MethodGet && req.Path == "/templates":
 		return sdk.RuntimeResponse{
 			Status: 200,
 			Body:   mustJSON(map[string]any{"templates": buildTemplates()}),
 		}, nil
+	case req.Method == http.MethodGet && req.Path == "/ai/config":
+		return routeAIConfig(req), nil
+	case req.Method == http.MethodPost && req.Path == "/ai/redraw":
+		return routeAIRedraw(ctx, req), nil
+	default:
+		return errResp(404, "not found"), nil
 	}
-	return errResp(404, "not found"), nil
 }
 
 func buildTemplates() []skinTemplate {
 	classic := buildMannequinTemplate(false)
 	slim := buildMannequinTemplate(true)
 	blank := image.NewNRGBA(image.Rect(0, 0, 64, 64))
+	capeStarter := buildStarterCapeTemplate()
 
 	encode := func(img *image.NRGBA) string {
 		b, _ := skinpng.EncodePNG(img)
 		return base64.StdEncoding.EncodeToString(b)
 	}
 	return []skinTemplate{
-		{ID: "classic_base", Name: "标准基础人模 (Steve 4px)", Model: "default", PNGBase64: encode(classic)},
-		{ID: "slim_base", Name: "纤细基础人模 (Alex 3px)", Model: "slim", PNGBase64: encode(slim)},
-		{ID: "blank", Name: "空白透明画布 (64×64)", Model: "default", PNGBase64: encode(blank)},
+		{ID: "classic_base", Name: "标准基础人模 (Steve 4px)", Kind: "skin", Model: "default", PNGBase64: encode(classic)},
+		{ID: "slim_base", Name: "纤细基础人模 (Alex 3px)", Kind: "skin", Model: "slim", PNGBase64: encode(slim)},
+		{ID: "blank", Name: "空白透明画布 (64×64)", Kind: "skin", Model: "default", PNGBase64: encode(blank)},
+		{ID: "cape_starter", Name: "标准披风与鞘翅底稿 (64×32)", Kind: "cape", Model: "default", PNGBase64: encode(capeStarter)},
 	}
+}
+
+func buildStarterCapeTemplate() *image.NRGBA {
+	img := image.NewNRGBA(image.Rect(0, 0, 64, 32))
+	base := color.NRGBA{37, 99, 235, 255}
+	shade := color.NRGBA{30, 58, 138, 255}
+	gold := color.NRGBA{250, 204, 21, 255}
+	fill := func(x, y, w, h int, c color.NRGBA) {
+		for py := range h {
+			for px := range w {
+				img.SetNRGBA(x+px, y+py, c)
+			}
+		}
+	}
+	fill(1, 0, 10, 1, shade)
+	fill(11, 0, 10, 1, shade)
+	fill(0, 1, 1, 16, shade)
+	fill(1, 1, 10, 16, base)
+	fill(11, 1, 1, 16, shade)
+	fill(12, 1, 10, 16, shade)
+	for x := 1; x < 11; x++ {
+		img.SetNRGBA(x, 1, gold)
+		img.SetNRGBA(x, 16, gold)
+	}
+	for y := 1; y < 17; y++ {
+		img.SetNRGBA(1, y, gold)
+		img.SetNRGBA(10, y, gold)
+	}
+	fill(24, 2, 10, 18, base)
+	return img
 }
 
 func buildMannequinTemplate(slim bool) *image.NRGBA {

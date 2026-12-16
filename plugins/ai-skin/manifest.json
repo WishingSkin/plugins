@@ -2,7 +2,7 @@
   "manifest": {
     "id": "wishingskin.ai-skin",
     "name": "AI 皮肤工坊（测试版）",
-    "description": "【测试版】通过自然语言描述生成标准 64×64 Minecraft 皮肤，支持纯文本 D2-Strict 像素精绘、云端图像 B2-v2 正交投影及外部算力节点，含 UV 清洗、配额与积分控制。",
+    "description": "【测试版】通过自然语言描述生成标准 64×64 Minecraft 皮肤与 64×32~256×128 披风/鞘翅，支持模型列表拉取、多草案择一投影、纯文本 D2-Strict 与云端 B2-v2。",
     "version": "0.1.0-beta.1",
     "settingsNamespace": "wishingskin.ai-skin",
     "migrationVersion": 0,
@@ -231,12 +231,15 @@
   "routes": [
     { "method": "GET", "path": "/config", "access": "user" },
     { "method": "POST", "path": "/generate", "access": "user" },
+    { "method": "POST", "path": "/jobs/select", "access": "user" },
+    { "method": "POST", "path": "/models", "access": "user" },
     { "method": "POST", "path": "/byok/test", "access": "user" },
     { "method": "GET", "path": "/jobs", "access": "user" },
     { "method": "GET", "path": "/history", "access": "user" },
     { "method": "POST", "path": "/history/delete", "access": "user" },
     { "method": "POST", "path": "/save", "access": "user" },
     { "method": "GET", "path": "/admin/status", "access": "admin" },
+    { "method": "POST", "path": "/admin/models", "access": "admin" },
     { "method": "POST", "path": "/admin/test", "access": "admin" },
     { "method": "POST", "path": "/admin/clear-logs", "access": "admin" }
   ],
@@ -245,7 +248,7 @@
     {
       "id": "studio",
       "label": "AI 皮肤工坊（测试版）",
-      "description": "【测试版】输入文字描述即可生成标准 64×64 Minecraft 皮肤，支持局部微调、一键送入编辑器精修、预览、保存与角色穿戴。",
+      "description": "【测试版】输入文字描述即可生成 64×64 Minecraft 皮肤与披风/鞘翅，支持多草案挑选、透明海报联动、编辑器精修与保存穿戴。",
       "slot": "user.tools",
       "path": "studio.html"
     }

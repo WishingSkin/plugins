@@ -2,16 +2,65 @@
   "manifest": {
     "id": "wishingskin.skin-editor",
     "name": "在线皮肤编辑器",
-    "description": "提供带 UV 分区标注网格、对称绘制与实时预览的 64×64 Minecraft 皮肤像素工作台。",
+    "description": "提供带 UV 分区标注网格、对称绘制与实时预览的 64×64 Minecraft 皮肤与 64×32 披风工作台，支持框选 AI 局部重绘、色板聚类与动作预览。",
     "version": "0.1.0",
     "settingsNamespace": "wishingskin.skin-editor",
     "migrationVersion": 0,
     "permissions": ["routes.user", "user.frontend"],
-    "settings": []
+    "settings": [
+      {
+        "key": "ai_api_url",
+        "label": "AI 局部重绘接口地址",
+        "type": "text",
+        "default": "",
+        "description": "支持 OpenAI Images (/v1/images/edits)、OpenAI Chat 多模态或 Google Gemini 图像编辑地址"
+      },
+      {
+        "key": "ai_api_key",
+        "label": "AI 局部重绘 API Key",
+        "type": "secret",
+        "description": "站点管理员统一提供的图像编辑密钥；留空且启用 BYOK 时可由玩家自带密钥"
+      },
+      {
+        "key": "ai_model",
+        "label": "AI 局部重绘默认模型",
+        "type": "text",
+        "default": "",
+        "description": "如 gpt-image-1 或 gemini-2.5-flash-image；留空则按协议自动使用默认模型"
+      },
+      {
+        "key": "ai_api_format",
+        "label": "接口协议格式",
+        "type": "text",
+        "default": "auto",
+        "options": [
+          { "value": "auto", "label": "自动识别协议" },
+          { "value": "openai_images", "label": "OpenAI Images (/images/edits)" },
+          { "value": "openai_chat_image", "label": "OpenAI Chat 多模态生图" },
+          { "value": "gemini", "label": "Google Gemini 原生" }
+        ]
+      },
+      {
+        "key": "allow_byok",
+        "label": "允许玩家使用自带 API Key (BYOK)",
+        "type": "boolean",
+        "default": true,
+        "description": "开启后玩家可在编辑器内填写公网 HTTPS API Key 进行局部 AI 重绘（密钥不落盘）"
+      },
+      {
+        "key": "allow_private_api",
+        "label": "允许管理员接口访问内网地址",
+        "type": "boolean",
+        "default": false,
+        "description": "仅对后台保存的 ai_api_url 生效；BYOK 始终严格限制为公网 HTTPS"
+      }
+    ]
   },
   "protocol": 2,
   "routes": [
-    { "method": "GET", "path": "/templates", "access": "user" }
+    { "method": "GET", "path": "/templates", "access": "user" },
+    { "method": "GET", "path": "/ai/config", "access": "user" },
+    { "method": "POST", "path": "/ai/redraw", "access": "user" }
   ],
   "userFrontends": [
     {
@@ -24,10 +73,10 @@
     {
       "id": "paint",
       "label": "在编辑器中打开",
-      "description": "载入当前皮肤到像素编辑器进行修改。",
+      "description": "载入当前皮肤或披风到像素编辑器进行精修。",
       "slot": "texture.action",
       "path": "editor.html",
-      "kinds": ["skin"]
+      "kinds": ["skin", "cape"]
     }
   ]
 }

@@ -32,6 +32,10 @@ const (
 var allowBYOKLoopbackForTest bool
 
 type aiGenerateInput struct {
+	AssetKind      string
+	CapeWidth      int
+	CapeHeight     int
+	CandidateCount int
 	Prompt         string
 	Style          string
 	Model          string
@@ -105,19 +109,28 @@ func newSafeAIClient(rawURL string, allowPrivate bool, timeout time.Duration) (*
 	return newSafeAIClientWithMode(rawURL, allowPrivate, false, timeout)
 }
 
-func newSafeAIClientWithMode(rawURL string, allowPrivate, strictPublicHTTPS bool, timeout time.Duration) (*http.Client, error) {
-	_, isLoopbackHost, err := validateTargetURL(rawURL, allowPrivate, strictPublicHTTPS)
-	if err != nil {
-		return nil, err
-	}
+var (
+	aiTransportPublic       = newSafeAITransport(false, false)
+	aiTransportPrivate      = newSafeAITransport(true, false)
+	aiTransportStrictPublic = newSafeAITransport(false, true)
+)
 
-	dialer := &net.Dialer{Timeout: min(15*time.Second, timeout)}
-	transport := &http.Transport{
+func newSafeAITransport(allowPrivate, strictPublicHTTPS bool) *http.Transport {
+	dialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
+	return &http.Transport{
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          32,
+		MaxIdleConnsPerHost:   8,
+		IdleConnTimeout:       60 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			h, p, err := net.SplitHostPort(addr)
 			if err != nil {
 				return nil, err
 			}
+			hostLower := strings.ToLower(h)
+			isLoopbackHost := hostLower == "localhost" || hostLower == "127.0.0.1" || hostLower == "::1"
 			ips, err := net.DefaultResolver.LookupIPAddr(ctx, h)
 			if err != nil || len(ips) == 0 {
 				return nil, errors.New("无法解析接口域名")
@@ -155,7 +168,18 @@ func newSafeAIClientWithMode(rawURL string, allowPrivate, strictPublicHTTPS bool
 			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), p))
 		},
 	}
+}
 
+func newSafeAIClientWithMode(rawURL string, allowPrivate, strictPublicHTTPS bool, timeout time.Duration) (*http.Client, error) {
+	if _, _, err := validateTargetURL(rawURL, allowPrivate, strictPublicHTTPS); err != nil {
+		return nil, err
+	}
+	transport := aiTransportPublic
+	if strictPublicHTTPS {
+		transport = aiTransportStrictPublic
+	} else if allowPrivate {
+		transport = aiTransportPrivate
+	}
 	return &http.Client{
 		Timeout:   timeout,
 		Transport: transport,
@@ -383,12 +407,20 @@ func generateAsyncWorker(ctx context.Context, cfg aiConfig, in aiGenerateInput) 
 	if err != nil {
 		return aiGenerateOutput{}, err
 	}
+	reqW, reqH := 64, 64
+	if in.AssetKind == assetKindCape {
+		reqW, reqH = in.CapeWidth, in.CapeHeight
+		if reqW <= 0 || reqH <= 0 {
+			reqW, reqH = 64, 32
+		}
+	}
 	payload := map[string]any{
-		"prompt": in.Prompt,
-		"model":  in.Model,
-		"style":  in.Style,
-		"width":  64,
-		"height": 64,
+		"assetKind": in.AssetKind,
+		"prompt":    in.Prompt,
+		"model":     in.Model,
+		"style":     in.Style,
+		"width":     reqW,
+		"height":    reqH,
 	}
 	if len(in.ReferenceImage) > 0 {
 		payload["referenceImageBase64"] = base64.StdEncoding.EncodeToString(in.ReferenceImage)
@@ -422,6 +454,12 @@ func generateAsyncWorker(ctx context.Context, cfg aiConfig, in aiGenerateInput) 
 
 	finishWorkerImage := func(img image.Image, layout string) (aiGenerateOutput, error) {
 		nrgba := skinpng.ToNRGBA(img)
+		if in.AssetKind == assetKindCape {
+			return aiGenerateOutput{
+				Image:   nrgba,
+				Summary: "外部节点披风生成：" + truncateRunes(in.Prompt, 32),
+			}, nil
+		}
 		if strings.EqualFold(strings.TrimSpace(layout), "ortho_b2") {
 			projected, projErr := ProjectOrthoTurnaroundToSkin(nrgba, in.Model == "slim", 36)
 			if projErr != nil {

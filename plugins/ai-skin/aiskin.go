@@ -107,50 +107,70 @@ type aiAuditEntry struct {
 	Detail     string `json:"detail"`
 }
 
+type aiCandidateDraft struct {
+	Index         int    `json:"index"`
+	Label         string `json:"label"`
+	PreviewBase64 string `json:"previewBase64"`
+	LooksOrtho    bool   `json:"looksOrtho,omitempty"`
+	rawPNG        []byte
+}
+
 type aiJob struct {
-	ID                 string         `json:"jobId"`
-	UserID             int64          `json:"-"`
-	Engine             string         `json:"engine"`
-	Model              string         `json:"model"`
-	Prompt             string         `json:"prompt"`
-	Status             string         `json:"status"` // queued, running, succeeded, failed
-	Stage              string         `json:"stage"`
-	Summary            string         `json:"summary,omitempty"`
-	Recipe             *SkinRecipe    `json:"recipe,omitempty"`
-	PixelSpec          *SkinPixelSpec `json:"pixelSpec,omitempty"`
-	PNGBase64          string         `json:"pngBase64,omitempty"`
-	FrontPreviewBase64 string         `json:"frontPreviewBase64,omitempty"`
-	BackPreviewBase64  string         `json:"backPreviewBase64,omitempty"`
-	PointsSpent        int64          `json:"pointsSpent,omitempty"`
-	Balance            string         `json:"balance,omitempty"`
-	Error              string         `json:"error,omitempty"`
-	DateKey            string         `json:"-"`
-	CreatedAt          time.Time      `json:"-"`
-	UpdatedAt          time.Time      `json:"-"`
-	DurationMs         int64          `json:"durationMs,omitempty"`
-	BYOKUsed           bool           `json:"byok,omitempty"`
-	NeedsFlush         bool           `json:"-"`
-	Counted            bool           `json:"-"`
-	DryRun             bool           `json:"-"`
+	ID                 string             `json:"jobId"`
+	UserID             int64              `json:"-"`
+	Engine             string             `json:"engine"`
+	AssetKind          string             `json:"assetKind,omitempty"`
+	CapeResolution     string             `json:"capeResolution,omitempty"`
+	Model              string             `json:"model"`
+	Prompt             string             `json:"prompt"`
+	Status             string             `json:"status"` // queued, running, awaiting_selection, succeeded, failed
+	Stage              string             `json:"stage"`
+	Summary            string             `json:"summary,omitempty"`
+	Recipe             *SkinRecipe        `json:"recipe,omitempty"`
+	PixelSpec          *SkinPixelSpec     `json:"pixelSpec,omitempty"`
+	PNGBase64          string             `json:"pngBase64,omitempty"`
+	FrontPreviewBase64 string             `json:"frontPreviewBase64,omitempty"`
+	BackPreviewBase64  string             `json:"backPreviewBase64,omitempty"`
+	Candidates         []aiCandidateDraft `json:"candidates,omitempty"`
+	PointsSpent        int64              `json:"pointsSpent,omitempty"`
+	Balance            string             `json:"balance,omitempty"`
+	Error              string             `json:"error,omitempty"`
+	DateKey            string             `json:"-"`
+	CreatedAt          time.Time          `json:"-"`
+	UpdatedAt          time.Time          `json:"-"`
+	DurationMs         int64              `json:"durationMs,omitempty"`
+	BYOKUsed           bool               `json:"byok,omitempty"`
+	ExpectedPointsCost int64              `json:"-"`
+	ImageDirectUV      bool               `json:"-"`
+	CapeWidth          int                `json:"-"`
+	CapeHeight         int                `json:"-"`
+	NeedsFlush         bool               `json:"-"`
+	Counted            bool               `json:"-"`
+	DryRun             bool               `json:"-"`
+	selecting          bool
 }
 
 type aiHistoryItem struct {
-	ID        string         `json:"jobId"`
-	UserID    int64          `json:"userId"`
-	Engine    string         `json:"engine"`
-	Model     string         `json:"model"`
-	Prompt    string         `json:"prompt"`
-	Summary   string         `json:"summary,omitempty"`
-	Recipe    *SkinRecipe    `json:"recipe,omitempty"`
-	PixelSpec *SkinPixelSpec `json:"pixelSpec,omitempty"`
-	PNGBase64 string         `json:"pngBase64"`
-	CreatedAt time.Time      `json:"createdAt"`
-	ExpiresAt time.Time      `json:"expiresAt"`
+	ID             string         `json:"jobId"`
+	UserID         int64          `json:"userId"`
+	Engine         string         `json:"engine"`
+	AssetKind      string         `json:"assetKind,omitempty"`
+	CapeResolution string         `json:"capeResolution,omitempty"`
+	Model          string         `json:"model"`
+	Prompt         string         `json:"prompt"`
+	Summary        string         `json:"summary,omitempty"`
+	Recipe         *SkinRecipe    `json:"recipe,omitempty"`
+	PixelSpec      *SkinPixelSpec `json:"pixelSpec,omitempty"`
+	PNGBase64      string         `json:"pngBase64"`
+	CreatedAt      time.Time      `json:"createdAt"`
+	ExpiresAt      time.Time      `json:"expiresAt"`
 }
 
 type aiHistoryView struct {
 	JobID              string         `json:"jobId"`
 	Engine             string         `json:"engine"`
+	AssetKind          string         `json:"assetKind,omitempty"`
+	CapeResolution     string         `json:"capeResolution,omitempty"`
 	Model              string         `json:"model"`
 	Prompt             string         `json:"prompt"`
 	Summary            string         `json:"summary,omitempty"`
@@ -213,6 +233,10 @@ func handleRequest(ctx context.Context, req sdk.RuntimeRequest) (any, error) {
 		return routeGetConfig(ctx, cfg, req), nil
 	case req.Method == http.MethodPost && req.Path == "/generate":
 		return routePostGenerate(ctx, cfg, req), nil
+	case req.Method == http.MethodPost && req.Path == "/jobs/select":
+		return routePostSelectJob(ctx, req), nil
+	case req.Method == http.MethodPost && req.Path == "/models":
+		return routePostModels(ctx, cfg, req), nil
 	case req.Method == http.MethodPost && req.Path == "/byok/test":
 		return routePostBYOKTest(ctx, cfg, req), nil
 	case req.Method == http.MethodGet && req.Path == "/jobs":
@@ -228,6 +252,11 @@ func handleRequest(ctx context.Context, req sdk.RuntimeRequest) (any, error) {
 			return errResp(403, "需要管理员权限"), nil
 		}
 		return routeAdminStatus(cfg), nil
+	case req.Method == http.MethodPost && req.Path == "/admin/models":
+		if !req.Principal.Admin {
+			return errResp(403, "需要管理员权限"), nil
+		}
+		return routeAdminModels(ctx, cfg, req), nil
 	case req.Method == http.MethodPost && req.Path == "/admin/test":
 		if !req.Principal.Admin {
 			return errResp(403, "需要管理员权限"), nil
@@ -465,6 +494,9 @@ func routePostGenerate(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest
 	}
 	var body struct {
 		Prompt               string         `json:"prompt"`
+		AssetKind            string         `json:"assetKind"`
+		CapeResolution       string         `json:"capeResolution"`
+		CandidateCount       int            `json:"candidateCount"`
 		Engine               string         `json:"engine"`
 		Model                string         `json:"model"`
 		Style                string         `json:"style"`
@@ -479,10 +511,16 @@ func routePostGenerate(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest
 	}
 	prompt := strings.TrimSpace(body.Prompt)
 	if prompt == "" || utf8.RuneCountInString(prompt) > maxPromptRunes {
-		return errResp(400, fmt.Sprintf("请输入 1–%d 字的角色皮肤描述", maxPromptRunes))
+		return errResp(400, fmt.Sprintf("请输入 1–%d 字的角色或披风描述", maxPromptRunes))
+	}
+	assetKind := assetKindSkin
+	capeW, capeH, capeRes := 0, 0, ""
+	if strings.EqualFold(strings.TrimSpace(body.AssetKind), assetKindCape) {
+		assetKind = assetKindCape
+		capeW, capeH, capeRes = parseCapeResolution(body.CapeResolution)
 	}
 	skinModel := "default"
-	if body.Model == "slim" {
+	if assetKind == assetKindSkin && body.Model == "slim" {
 		skinModel = "slim"
 	}
 
@@ -527,6 +565,9 @@ func routePostGenerate(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest
 	var baseSkin *image.NRGBA
 	baseJobID := strings.TrimSpace(body.BaseJobID)
 	if baseJobID != "" {
+		if assetKind == assetKindCape {
+			return errResp(400, "披风模式暂不支持基于皮肤历史微调")
+		}
 		baseJob, errMsg, status := manager.getCompletedSkin(baseJobID, req.Principal.ID, req.Principal.Admin)
 		if status != 0 {
 			return errResp(status, errMsg)
@@ -550,6 +591,13 @@ func routePostGenerate(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest
 		}
 	} else if (baseRecipe != nil || basePixelSpec != nil) && chosen != engineStructuredLLM && chosen != engineLocalDemo {
 		return errResp(400, "仅纯文本引擎、本地演示引擎或基于历史任务编号支持微调")
+	}
+
+	candidateCount := body.CandidateCount
+	if chosen != engineImageAPI || candidateCount < 1 {
+		candidateCount = 1
+	} else if candidateCount > 3 {
+		candidateCount = 3
 	}
 
 	// Pre-check points availability via Host API before claiming quota/lock.
@@ -582,6 +630,7 @@ func routePostGenerate(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest
 	if status != 0 {
 		return errResp(status, errMsg)
 	}
+	manager.configureJobMeta(job.ID, assetKind, capeRes, capeW, capeH, execCfg.PointsCost, execCfg.ImageAPIMode == "direct_uv")
 
 	jobID := job.ID
 	jobStatus := job.Status
@@ -589,6 +638,10 @@ func routePostGenerate(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest
 	jobStage := job.Stage
 
 	in := aiGenerateInput{
+		AssetKind:      assetKind,
+		CapeWidth:      capeW,
+		CapeHeight:     capeH,
+		CandidateCount: candidateCount,
 		Prompt:         prompt,
 		Style:          strings.TrimSpace(body.Style),
 		Model:          skinModel,
@@ -603,25 +656,44 @@ func routePostGenerate(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest
 	return sdk.RuntimeResponse{
 		Status: 202,
 		Body: mustJSON(map[string]any{
-			"jobId":  jobID,
-			"status": jobStatus,
-			"engine": jobEngine,
-			"stage":  jobStage,
-			"byok":   usingBYOK,
+			"jobId":          jobID,
+			"status":         jobStatus,
+			"engine":         jobEngine,
+			"assetKind":      assetKind,
+			"capeResolution": capeRes,
+			"candidateCount": candidateCount,
+			"stage":          jobStage,
+			"byok":           usingBYOK,
 		}),
 	}
 }
 
 func runGenerationWorker(jobID string, cfg aiConfig, in aiGenerateInput) {
 	started := time.Now()
-	manager.updateStage(jobID, "running", "正在连接 AI 引擎构思皮肤…")
+	targetLabel := "皮肤"
+	if in.AssetKind == assetKindCape {
+		targetLabel = "披风与鞘翅"
+	}
+	manager.updateStage(jobID, "running", fmt.Sprintf("正在连接 AI 引擎构思%s…", targetLabel))
 
 	bgCtx, cancel := context.WithTimeout(context.Background(), cfg.Timeout+15*time.Second)
 	defer cancel()
 
+	engine := manager.jobEngine(jobID)
+	if engine == engineImageAPI && in.CandidateCount > 1 {
+		manager.updateStage(jobID, "running", fmt.Sprintf("正在并行生成 %d 版 AI %s草案（选定前不扣费）…", in.CandidateCount, targetLabel))
+		drafts, err := generateImageAPICandidates(bgCtx, cfg, in, in.CandidateCount)
+		if err != nil {
+			manager.failJob(jobID, redactSecret(err.Error(), cfg.LLMApiKey, cfg.ImageApiKey, cfg.WorkerSecret), time.Since(started))
+			return
+		}
+		manager.awaitSelectionJob(jobID, drafts, time.Since(started))
+		return
+	}
+
 	var out aiGenerateOutput
 	var err error
-	switch manager.jobEngine(jobID) {
+	switch engine {
 	case engineStructuredLLM:
 		out, err = generateStructuredLLM(bgCtx, cfg, in)
 	case engineImageAPI:
@@ -629,11 +701,16 @@ func runGenerationWorker(jobID string, cfg aiConfig, in aiGenerateInput) {
 	case engineAsyncWorker:
 		out, err = generateAsyncWorker(bgCtx, cfg, in)
 	case engineLocalDemo:
-		recipe := BuildLocalDemoRecipe(in.Prompt, in.Style, in.Model, in.BaseRecipe)
-		out = aiGenerateOutput{
-			Image:   RenderRecipe(recipe),
-			Recipe:  &recipe,
-			Summary: recipe.Summary,
+		if in.AssetKind == assetKindCape {
+			capeImg, sum := BuildLocalDemoCape(in.Prompt, in.Style, in.CapeWidth, in.CapeHeight)
+			out = aiGenerateOutput{Image: capeImg, Summary: sum}
+		} else {
+			recipe := BuildLocalDemoRecipe(in.Prompt, in.Style, in.Model, in.BaseRecipe)
+			out = aiGenerateOutput{
+				Image:   RenderRecipe(recipe),
+				Recipe:  &recipe,
+				Summary: recipe.Summary,
+			}
 		}
 	default:
 		err = errors.New("未知 AI 引擎")
@@ -644,20 +721,33 @@ func runGenerationWorker(jobID string, cfg aiConfig, in aiGenerateInput) {
 		return
 	}
 
-	manager.updateStage(jobID, "running", "正在进行 Minecraft 64×64 UV 规范清洗与质检…")
-	cleaned, err := SanitizeAndValidateSkin(out.Image, in.Model == "slim")
-	if err != nil {
-		manager.failJob(jobID, redactSecret(err.Error(), cfg.LLMApiKey, cfg.ImageApiKey, cfg.WorkerSecret), time.Since(started))
-		return
+	var cleaned *image.NRGBA
+	var frontBytes, backBytes []byte
+	if in.AssetKind == assetKindCape {
+		manager.updateStage(jobID, "running", "正在清洗并生成披风与鞘翅双 UV 贴图…")
+		cleaned, err = SanitizeAndValidateCape(out.Image, in.CapeWidth, in.CapeHeight)
+		if err != nil {
+			manager.failJob(jobID, redactSecret(err.Error(), cfg.LLMApiKey, cfg.ImageApiKey, cfg.WorkerSecret), time.Since(started))
+			return
+		}
+		frontBytes, _ = skinpng.EncodePNG(RenderCapeFrontPreview(cleaned, 120))
+		backBytes, _ = skinpng.EncodePNG(RenderCapeElytraPreview(cleaned, 5))
+	} else {
+		manager.updateStage(jobID, "running", "正在进行 Minecraft 64×64 UV 规范清洗与质检…")
+		cleaned, err = SanitizeAndValidateSkin(out.Image, in.Model == "slim")
+		if err != nil {
+			manager.failJob(jobID, redactSecret(err.Error(), cfg.LLMApiKey, cfg.ImageApiKey, cfg.WorkerSecret), time.Since(started))
+			return
+		}
+		frontBytes, _ = skinpng.EncodePNG(skinpng.RenderBodyFront(cleaned, 6, in.Model == "slim", true))
+		backBytes, _ = skinpng.EncodePNG(skinpng.RenderBodyBack(cleaned, 6, in.Model == "slim", true))
 	}
 
-	skinBytes, err := skinpng.EncodePNG(cleaned)
+	assetBytes, err := skinpng.EncodePNG(cleaned)
 	if err != nil {
-		manager.failJob(jobID, "无法编码 64×64 PNG 皮肤（未扣费）", time.Since(started))
+		manager.failJob(jobID, "无法编码 PNG 材质（未扣费）", time.Since(started))
 		return
 	}
-	frontBytes, _ := skinpng.EncodePNG(skinpng.RenderBodyFront(cleaned, 6, in.Model == "slim", true))
-	backBytes, _ := skinpng.EncodePNG(skinpng.RenderBodyBack(cleaned, 6, in.Model == "slim", true))
 
 	var pointsSpent int64
 	var balance string
@@ -687,12 +777,120 @@ func runGenerationWorker(jobID string, cfg aiConfig, in aiGenerateInput) {
 		Summary:     out.Summary,
 		Recipe:      out.Recipe,
 		PixelSpec:   out.PixelSpec,
-		PNGBase64:   base64.StdEncoding.EncodeToString(skinBytes),
+		PNGBase64:   base64.StdEncoding.EncodeToString(assetBytes),
 		FrontBase64: base64.StdEncoding.EncodeToString(frontBytes),
 		BackBase64:  base64.StdEncoding.EncodeToString(backBytes),
 		PointsSpent: pointsSpent,
 		Balance:     balance,
 	}, time.Since(started))
+}
+
+func routePostSelectJob(ctx context.Context, req sdk.RuntimeRequest) sdk.RuntimeResponse {
+	if req.Principal.ID < 1 {
+		return errResp(401, "请先登录后选择草案")
+	}
+	var body struct {
+		JobID string `json:"jobId"`
+		Index int    `json:"index"`
+	}
+	if err := json.Unmarshal(req.Body, &body); err != nil {
+		return errResp(400, "请求参数无效")
+	}
+	jobID := strings.TrimSpace(body.JobID)
+	if jobID == "" {
+		return errResp(400, "缺少任务 id")
+	}
+
+	jobCopy, rawPNG, status, msg := manager.beginSelectCandidate(jobID, req.Principal.ID, req.Principal.Admin, body.Index)
+	if status != 0 {
+		return errResp(status, msg)
+	}
+
+	started := time.Now()
+	decoded, err := decodeSupportedImage(rawPNG)
+	if err != nil {
+		manager.abortSelectCandidate(jobID)
+		return errResp(422, "无法解码所选草案图像（未扣费）")
+	}
+	nrgba := skinpng.ToNRGBA(decoded)
+
+	var cleaned *image.NRGBA
+	var frontBytes, backBytes []byte
+	var summary string
+	if jobCopy.AssetKind == assetKindCape {
+		cleaned, err = SanitizeAndValidateCape(nrgba, jobCopy.CapeWidth, jobCopy.CapeHeight)
+		if err == nil {
+			frontBytes, _ = skinpng.EncodePNG(RenderCapeFrontPreview(cleaned, 120))
+			backBytes, _ = skinpng.EncodePNG(RenderCapeElytraPreview(cleaned, 5))
+			summary = fmt.Sprintf("选定草案 #%d（披风与鞘翅 %s）", body.Index+1, jobCopy.CapeResolution)
+		}
+	} else {
+		target := nrgba
+		if !jobCopy.ImageDirectUV && LooksLikeOrthoTurnaround(nrgba) {
+			projected, projErr := ProjectOrthoTurnaroundToSkin(nrgba, jobCopy.Model == "slim", 36)
+			if projErr != nil {
+				manager.abortSelectCandidate(jobID)
+				return errResp(422, projErr.Error())
+			}
+			target = projected
+		}
+		cleaned, err = SanitizeAndValidateSkin(target, jobCopy.Model == "slim")
+		if err == nil {
+			frontBytes, _ = skinpng.EncodePNG(skinpng.RenderBodyFront(cleaned, 6, jobCopy.Model == "slim", true))
+			backBytes, _ = skinpng.EncodePNG(skinpng.RenderBodyBack(cleaned, 6, jobCopy.Model == "slim", true))
+			summary = fmt.Sprintf("选定草案 #%d（%s）", body.Index+1, truncateRunes(jobCopy.Prompt, 26))
+		}
+	}
+	if err != nil || cleaned == nil {
+		manager.abortSelectCandidate(jobID)
+		errMsg := "草案投影校验未通过（未扣费）"
+		if err != nil {
+			errMsg = err.Error()
+		}
+		return errResp(422, errMsg)
+	}
+
+	assetBytes, err := skinpng.EncodePNG(cleaned)
+	if err != nil {
+		manager.abortSelectCandidate(jobID)
+		return errResp(500, "无法编码最终材质 PNG（未扣费）")
+	}
+
+	var pointsSpent int64
+	var balance string
+	if jobCopy.ExpectedPointsCost > 0 && !jobCopy.DryRun {
+		hc, hcErr := hostclient.FromEnv()
+		if hcErr != nil {
+			manager.abortSelectCandidate(jobID)
+			return errResp(503, "连接宿主积分结算失败，本次选定未扣费")
+		}
+		spendRes, spendErr := hc.SpendPoints(ctx, jobCopy.UserID, jobCopy.ExpectedPointsCost, "aiskin-"+jobID)
+		if spendErr != nil {
+			manager.abortSelectCandidate(jobID)
+			var apiErr *hostclient.APIError
+			if errors.As(spendErr, &apiErr) {
+				return errResp(apiErr.Status, apiErr.Message)
+			}
+			return errResp(503, "积分结算失败，无法释放生成结果")
+		}
+		pointsSpent = jobCopy.ExpectedPointsCost
+		balance = spendRes.Balance
+	}
+
+	snapshot, writes := manager.completeSelectedJob(jobID, aiJobSuccess{
+		Summary:     summary,
+		PNGBase64:   base64.StdEncoding.EncodeToString(assetBytes),
+		FrontBase64: base64.StdEncoding.EncodeToString(frontBytes),
+		BackBase64:  base64.StdEncoding.EncodeToString(backBytes),
+		PointsSpent: pointsSpent,
+		Balance:     balance,
+	}, time.Since(started))
+
+	return sdk.RuntimeResponse{
+		Status: 200,
+		Body:   mustJSON(snapshot),
+		Writes: writes,
+	}
 }
 
 func routeGetJob(req sdk.RuntimeRequest) sdk.RuntimeResponse {
@@ -720,25 +918,36 @@ func routeGetHistory(req sdk.RuntimeRequest) sdk.RuntimeResponse {
 	views := make([]aiHistoryView, 0, len(items))
 	for _, item := range items {
 		v := aiHistoryView{
-			JobID:     item.ID,
-			Engine:    item.Engine,
-			Model:     item.Model,
-			Prompt:    item.Prompt,
-			Summary:   item.Summary,
-			Recipe:    item.Recipe,
-			PixelSpec: item.PixelSpec,
-			PNGBase64: item.PNGBase64,
-			CreatedAt: item.CreatedAt.UTC().Format(time.RFC3339),
-			ExpiresAt: item.ExpiresAt.UTC().Format(time.RFC3339),
+			JobID:          item.ID,
+			Engine:         item.Engine,
+			AssetKind:      item.AssetKind,
+			CapeResolution: item.CapeResolution,
+			Model:          item.Model,
+			Prompt:         item.Prompt,
+			Summary:        item.Summary,
+			Recipe:         item.Recipe,
+			PixelSpec:      item.PixelSpec,
+			PNGBase64:      item.PNGBase64,
+			CreatedAt:      item.CreatedAt.UTC().Format(time.RFC3339),
+			ExpiresAt:      item.ExpiresAt.UTC().Format(time.RFC3339),
 		}
 		if rawPNG, err := base64.StdEncoding.DecodeString(item.PNGBase64); err == nil {
 			if img, err := skinpng.DecodePNG(rawPNG); err == nil {
-				slim := item.Model == "slim"
-				if fb, err := skinpng.EncodePNG(skinpng.RenderBodyFront(img, 5, slim, true)); err == nil {
-					v.FrontPreviewBase64 = base64.StdEncoding.EncodeToString(fb)
-				}
-				if bb, err := skinpng.EncodePNG(skinpng.RenderBodyBack(img, 5, slim, true)); err == nil {
-					v.BackPreviewBase64 = base64.StdEncoding.EncodeToString(bb)
+				if item.AssetKind == assetKindCape {
+					if fb, err := skinpng.EncodePNG(RenderCapeFrontPreview(img, 100)); err == nil {
+						v.FrontPreviewBase64 = base64.StdEncoding.EncodeToString(fb)
+					}
+					if bb, err := skinpng.EncodePNG(RenderCapeElytraPreview(img, 4)); err == nil {
+						v.BackPreviewBase64 = base64.StdEncoding.EncodeToString(bb)
+					}
+				} else {
+					slim := item.Model == "slim"
+					if fb, err := skinpng.EncodePNG(skinpng.RenderBodyFront(img, 5, slim, true)); err == nil {
+						v.FrontPreviewBase64 = base64.StdEncoding.EncodeToString(fb)
+					}
+					if bb, err := skinpng.EncodePNG(skinpng.RenderBodyBack(img, 5, slim, true)); err == nil {
+						v.BackPreviewBase64 = base64.StdEncoding.EncodeToString(bb)
+					}
 				}
 			}
 		}
@@ -803,11 +1012,17 @@ func routePostSave(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest) sd
 	if err != nil {
 		return errResp(500, "任务图像缓存损坏")
 	}
+	kind := "skin"
 	model := job.Model
-	if body.Model == "slim" {
-		model = "slim"
-	} else if body.Model == "default" {
+	if job.AssetKind == assetKindCape {
+		kind = "cape"
 		model = "default"
+	} else {
+		if body.Model == "slim" {
+			model = "slim"
+		} else if body.Model == "default" {
+			model = "default"
+		}
 	}
 	isPublic := body.IsPublic && cfg.AllowPublicSave
 
@@ -818,7 +1033,7 @@ func routePostSave(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest) sd
 	rec, err := hc.UploadTexture(ctx, req.Principal.ID, hostclient.UploadTextureRequest{
 		Name:        name,
 		Description: job.Summary,
-		Kind:        "skin",
+		Kind:        kind,
 		Model:       model,
 		IsPublic:    isPublic,
 		PNGBytes:    pngBytes,
@@ -828,13 +1043,17 @@ func routePostSave(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest) sd
 		if errors.As(err, &apiErr) {
 			return errResp(apiErr.Status, apiErr.Message)
 		}
-		return errResp(503, "保存 AI 皮肤失败")
+		return errResp(503, "保存 AI 材质失败")
 	}
 
 	bound := false
 	pendingReview := rec.ReviewState != "" && rec.ReviewState != "approved"
 	if body.CharacterID > 0 && !pendingReview {
-		if err := hc.BindCharacterTexture(ctx, req.Principal.ID, body.CharacterID, "skin", rec.ID, model); err == nil {
+		bindModel := model
+		if kind == "cape" {
+			bindModel = ""
+		}
+		if err := hc.BindCharacterTexture(ctx, req.Principal.ID, body.CharacterID, kind, rec.ID, bindModel); err == nil {
 			bound = true
 		}
 	}
@@ -986,6 +1205,109 @@ func routePostBYOKTest(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest
 			"durationMs":         time.Since(started).Milliseconds(),
 			"summary":            "图像接口连通，返回图像解码与 UV 校验正常",
 			"frontPreviewBase64": base64.StdEncoding.EncodeToString(frontBytes),
+		}),
+	}
+}
+
+func routePostModels(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest) sdk.RuntimeResponse {
+	if req.Principal.ID < 1 {
+		return errResp(401, "请先登录后拉取模型列表")
+	}
+	if !cfg.AllowBYOK {
+		return errResp(403, "管理员尚未开启自带 API Key (BYOK) 功能")
+	}
+	var body struct {
+		Engine    string       `json:"engine"`
+		APIURL    string       `json:"apiUrl"`
+		APIKey    string       `json:"apiKey"`
+		APIFormat string       `json:"apiFormat"`
+		BYOK      *aiBYOKInput `json:"byok"`
+	}
+	if err := json.Unmarshal(req.Body, &body); err != nil {
+		return errResp(400, "请求参数无效")
+	}
+	byokCfg := aiBYOKInput{
+		Enabled:   true,
+		APIURL:    body.APIURL,
+		APIKey:    body.APIKey,
+		APIFormat: body.APIFormat,
+	}
+	if body.BYOK != nil {
+		byokCfg = *body.BYOK
+		byokCfg.Enabled = true
+	}
+	target := strings.ToLower(strings.TrimSpace(body.Engine))
+	if target == "" {
+		target = engineStructuredLLM
+	}
+	execCfg, status, errMsg := applyBYOKConfig(cfg, target, &byokCfg)
+	if status != 0 {
+		return errResp(status, errMsg)
+	}
+	if cdErr, cdStatus := manager.reserveBYOKTest(req.Principal.ID, req.Principal.Admin, min(cfg.CooldownSeconds, 5), time.Now()); cdStatus != 0 {
+		return errResp(cdStatus, cdErr)
+	}
+
+	isImageTarget := target == engineImageAPI
+	rawURL, apiKey, apiFmt := execCfg.LLMApiURL, execCfg.LLMApiKey, execCfg.LLMAPIFormat
+	if isImageTarget {
+		rawURL, apiKey, apiFmt = execCfg.ImageApiURL, execCfg.ImageApiKey, execCfg.ImageAPIFormat
+	}
+	models, err := fetchUpstreamModels(ctx, rawURL, apiKey, apiFmt, isImageTarget, false, true, execCfg.Timeout)
+	if err != nil {
+		return errResp(400, redactSecret(err.Error(), apiKey))
+	}
+	return sdk.RuntimeResponse{
+		Status: 200,
+		Body: mustJSON(map[string]any{
+			"models": models,
+		}),
+	}
+}
+
+func routeAdminModels(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest) sdk.RuntimeResponse {
+	var body struct {
+		Target    string `json:"target"` // "llm" or "image"
+		APIURL    string `json:"apiUrl"`
+		APIKey    string `json:"apiKey"`
+		APIFormat string `json:"apiFormat"`
+	}
+	if len(req.Body) > 0 {
+		if err := json.Unmarshal(req.Body, &body); err != nil {
+			return errResp(400, "请求参数无效")
+		}
+	}
+	target := strings.ToLower(strings.TrimSpace(body.Target))
+	isImageTarget := target == "image" || target == engineImageAPI
+
+	var rawURL, apiKey, apiFmt string
+	if isImageTarget {
+		rawURL = cfg.ImageApiURL
+		apiKey = cfg.ImageApiKey
+		apiFmt = cfg.ImageAPIFormat
+	} else {
+		rawURL = cfg.LLMApiURL
+		apiKey = cfg.LLMApiKey
+		apiFmt = cfg.LLMAPIFormat
+	}
+	if v := strings.TrimSpace(body.APIURL); v != "" {
+		rawURL = v
+	}
+	if v := strings.TrimSpace(body.APIKey); v != "" {
+		apiKey = v
+	}
+	if v := strings.TrimSpace(body.APIFormat); v != "" {
+		apiFmt = v
+	}
+	models, err := fetchUpstreamModels(ctx, rawURL, apiKey, apiFmt, isImageTarget, cfg.AllowPrivateWorker, false, cfg.Timeout)
+	if err != nil {
+		return errResp(400, redactSecret(err.Error(), apiKey, cfg.LLMApiKey, cfg.ImageApiKey))
+	}
+	return sdk.RuntimeResponse{
+		Status: 200,
+		Body: mustJSON(map[string]any{
+			"target": target,
+			"models": models,
 		}),
 	}
 }
@@ -1469,6 +1791,129 @@ func (m *jobManager) succeedJob(jobID string, res aiJobSuccess, dur time.Duratio
 	})
 }
 
+func (m *jobManager) configureJobMeta(jobID, assetKind, capeRes string, capeW, capeH int, expectedPointsCost int64, imageDirectUV bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if j := m.jobs[jobID]; j != nil {
+		j.AssetKind = assetKind
+		j.CapeResolution = capeRes
+		j.CapeWidth = capeW
+		j.CapeHeight = capeH
+		j.ExpectedPointsCost = expectedPointsCost
+		j.ImageDirectUV = imageDirectUV
+	}
+}
+
+func (m *jobManager) awaitSelectionJob(jobID string, drafts []aiCandidateDraft, dur time.Duration) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	j := m.jobs[jobID]
+	if j == nil {
+		return
+	}
+	now := time.Now()
+	j.Status = "awaiting_selection"
+	j.Stage = fmt.Sprintf("已生成 %d 版草案，请选择其中一版进行 UV 投影并结算", len(drafts))
+	j.Candidates = drafts
+	j.DurationMs = dur.Milliseconds()
+	j.UpdatedAt = now
+	if !j.DryRun && m.activeByUser[j.UserID] == jobID {
+		delete(m.activeByUser, j.UserID)
+	}
+}
+
+func (m *jobManager) beginSelectCandidate(jobID string, uid int64, isAdmin bool, index int) (aiJob, []byte, int, string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	j := m.jobs[jobID]
+	if j == nil {
+		return aiJob{}, nil, 404, "生成任务不存在或已过期"
+	}
+	if j.UserID != uid && !isAdmin {
+		return aiJob{}, nil, 403, "无权操作该生成任务"
+	}
+	if j.Status == "succeeded" {
+		return aiJob{}, nil, 409, "该任务已完成选定与结算，不可重复提交"
+	}
+	if j.Status != "awaiting_selection" {
+		return aiJob{}, nil, 409, "当前任务状态不支持选定草案"
+	}
+	if j.selecting {
+		return aiJob{}, nil, 409, "正在投影结算所选草案，请勿重复点击"
+	}
+	if index < 0 || index >= len(j.Candidates) {
+		return aiJob{}, nil, 400, "草案编号无效"
+	}
+	j.selecting = true
+	j.Stage = fmt.Sprintf("正在投影与校验草案 #%d…", index+1)
+	rawCopy := slices.Clone(j.Candidates[index].rawPNG)
+	copyJob := *j
+	copyJob.Candidates = nil
+	return copyJob, rawCopy, 0, ""
+}
+
+func (m *jobManager) abortSelectCandidate(jobID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if j := m.jobs[jobID]; j != nil && j.Status == "awaiting_selection" {
+		j.selecting = false
+		j.Stage = fmt.Sprintf("已生成 %d 版草案，请选择其中一版进行 UV 投影并结算", len(j.Candidates))
+		j.UpdatedAt = time.Now()
+	}
+}
+
+func (m *jobManager) completeSelectedJob(jobID string, res aiJobSuccess, dur time.Duration) (aiJob, map[string]json.RawMessage) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	j := m.jobs[jobID]
+	if j == nil {
+		return aiJob{}, nil
+	}
+	now := time.Now()
+	j.selecting = false
+	j.Candidates = nil
+	j.Status = "succeeded"
+	j.Stage = "皮肤生成与 UV 校验完成"
+	if j.AssetKind == assetKindCape {
+		j.Stage = "披风与鞘翅 UV 校验完成"
+	}
+	j.Summary = res.Summary
+	j.PNGBase64 = res.PNGBase64
+	j.FrontPreviewBase64 = res.FrontBase64
+	j.BackPreviewBase64 = res.BackBase64
+	j.PointsSpent = res.PointsSpent
+	j.Balance = res.Balance
+	j.Error = ""
+	j.DurationMs += dur.Milliseconds()
+	j.UpdatedAt = now
+	j.NeedsFlush = false
+
+	if !j.DryRun {
+		if m.activeByUser[j.UserID] == jobID {
+			delete(m.activeByUser, j.UserID)
+		}
+		m.recordHistoryLocked(j, now.UTC())
+		m.stats.TotalGenerated++
+		m.dirty = true
+	}
+	engLabel := j.Engine
+	if j.BYOKUsed {
+		engLabel += " (byok)"
+	}
+	m.appendLogLocked(aiAuditEntry{
+		Time:       now.UTC().Format(time.RFC3339),
+		UserID:     j.UserID,
+		Engine:     engLabel,
+		Status:     "succeeded",
+		DurationMs: j.DurationMs,
+		Detail:     truncateRunes(res.Summary, 80),
+	})
+	writes := m.buildPersistenceWritesLocked()
+	m.dirty = false
+	copyJob := *j
+	return copyJob, writes
+}
+
 func (m *jobManager) getJobForUser(jobID string, uid int64, isAdmin bool) (aiJob, map[string]json.RawMessage, int, string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1487,10 +1932,18 @@ func (m *jobManager) getJobForUser(jobID string, uid int64, isAdmin bool) (aiJob
 		m.dirty = false
 	}
 	copyJob := *j
-	if copyJob.Status != "succeeded" {
+	switch copyJob.Status {
+	case "succeeded":
+		copyJob.Candidates = nil
+	case "awaiting_selection":
 		copyJob.PNGBase64 = ""
 		copyJob.FrontPreviewBase64 = ""
 		copyJob.BackPreviewBase64 = ""
+	default:
+		copyJob.PNGBase64 = ""
+		copyJob.FrontPreviewBase64 = ""
+		copyJob.BackPreviewBase64 = ""
+		copyJob.Candidates = nil
 	}
 	return copyJob, writes, 0, ""
 }
@@ -1506,6 +1959,7 @@ func (m *jobManager) getCompletedSkin(jobID string, uid int64, isAdmin bool) (*a
 			return nil, "当前任务尚未生成成功", 409
 		}
 		copyJob := *j
+		copyJob.Candidates = nil
 		return &copyJob, "", 0
 	}
 	if item := m.historyItems[jobID]; item != nil && time.Now().UTC().Before(item.ExpiresAt) {
@@ -1516,16 +1970,18 @@ func (m *jobManager) getCompletedSkin(jobID string, uid int64, isAdmin bool) (*a
 			return nil, "当前任务尚未生成成功", 409
 		}
 		return &aiJob{
-			ID:        item.ID,
-			UserID:    item.UserID,
-			Engine:    item.Engine,
-			Model:     item.Model,
-			Prompt:    item.Prompt,
-			Status:    "succeeded",
-			Summary:   item.Summary,
-			Recipe:    item.Recipe,
-			PixelSpec: ClonePixelSpec(item.PixelSpec),
-			PNGBase64: item.PNGBase64,
+			ID:             item.ID,
+			UserID:         item.UserID,
+			Engine:         item.Engine,
+			AssetKind:      item.AssetKind,
+			CapeResolution: item.CapeResolution,
+			Model:          item.Model,
+			Prompt:         item.Prompt,
+			Status:         "succeeded",
+			Summary:        item.Summary,
+			Recipe:         item.Recipe,
+			PixelSpec:      ClonePixelSpec(item.PixelSpec),
+			PNGBase64:      item.PNGBase64,
 		}, "", 0
 	}
 	return nil, "生成任务不存在或已过期", 404
@@ -1542,17 +1998,19 @@ func (m *jobManager) recordHistoryLocked(j *aiJob, now time.Time) {
 		recipeCopy = &rc
 	}
 	m.historyItems[j.ID] = &aiHistoryItem{
-		ID:        j.ID,
-		UserID:    j.UserID,
-		Engine:    j.Engine,
-		Model:     j.Model,
-		Prompt:    j.Prompt,
-		Summary:   j.Summary,
-		Recipe:    recipeCopy,
-		PixelSpec: ClonePixelSpec(j.PixelSpec),
-		PNGBase64: j.PNGBase64,
-		CreatedAt: now,
-		ExpiresAt: now.Add(historyTTL),
+		ID:             j.ID,
+		UserID:         j.UserID,
+		Engine:         j.Engine,
+		AssetKind:      j.AssetKind,
+		CapeResolution: j.CapeResolution,
+		Model:          j.Model,
+		Prompt:         j.Prompt,
+		Summary:        j.Summary,
+		Recipe:         recipeCopy,
+		PixelSpec:      ClonePixelSpec(j.PixelSpec),
+		PNGBase64:      j.PNGBase64,
+		CreatedAt:      now,
+		ExpiresAt:      now.Add(historyTTL),
 	}
 	m.dirtyHistItems[j.ID] = true
 
@@ -1801,7 +2259,7 @@ func (m *jobManager) appendLogLocked(entry aiAuditEntry) {
 
 func (m *jobManager) pruneLocked(now time.Time) {
 	for id, j := range m.jobs {
-		if (j.Status == "succeeded" || j.Status == "failed") && now.Sub(j.UpdatedAt) > jobTTL {
+		if (j.Status == "succeeded" || j.Status == "failed" || (j.Status == "awaiting_selection" && !j.selecting)) && now.Sub(j.UpdatedAt) > jobTTL {
 			delete(m.jobs, id)
 		}
 	}

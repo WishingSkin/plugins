@@ -50,6 +50,10 @@
   .preview-box span { font-size: 12px; color: var(--muted); }
   img.pixel { image-rendering: pixelated; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); }
   img.card-img { max-width: 100%; height: auto; border-radius: 14px; }
+  .checkerboard { background-color: #e5e7eb; background-image: linear-gradient(45deg, rgba(0,0,0,0.08) 25%, transparent 25%), linear-gradient(-45deg, rgba(0,0,0,0.08) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(0,0,0,0.08) 75%), linear-gradient(-45deg, transparent 75%, rgba(0,0,0,0.08) 75%); background-size: 16px 16px; background-position: 0 0, 0 8px, 8px -8px, -8px 0; border-radius: var(--radius-ctl); border: 1px solid var(--border); padding: 14px; display: flex; justify-content: center; align-items: center; min-height: 180px; }
+  :root[data-theme="dark"] .checkerboard { background-color: #1f242c; background-image: linear-gradient(45deg, rgba(255,255,255,0.06) 25%, transparent 25%), linear-gradient(-45deg, rgba(255,255,255,0.06) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(255,255,255,0.06) 75%), linear-gradient(-45deg, transparent 75%, rgba(255,255,255,0.06) 75%); }
+  .row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .badge-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
   .snip { display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--radius-ctl); background: var(--subtle); border: 1px solid var(--border); }
   .snip-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .snip-head strong { font-size: 13px; }
@@ -130,6 +134,51 @@
       <code id="body-url"></code>
     </div>
   </section>
+
+  <section id="poster-card" class="card">
+    <div class="snip-head">
+      <div>
+        <h2>透明背景角色海报导出</h2>
+        <p class="sub">导出带 Alpha 透明通道的高清像素立绘海报（自动叠加已装备披风或来自 AI 工坊的草稿皮肤/披风），适用于头像框、社团海报与视频封面合成。</p>
+      </div>
+      <span id="draft-pill" class="badge-pill" hidden>已载入跨工具材质草稿</span>
+    </div>
+    <div class="grid">
+      <label>海报视角
+        <select id="poster-view">
+          <option value="both" selected>正反双视图</option>
+          <option value="front">仅正面</option>
+          <option value="back">仅背面（含披风展示）</option>
+        </select>
+      </label>
+      <label>像素倍率
+        <select id="poster-scale">
+          <option value="8">8×</option>
+          <option value="12" selected>12×（推荐）</option>
+          <option value="16">16×</option>
+          <option value="20">20×</option>
+        </select>
+      </label>
+      <label>外层服装（帽檐 / 夹克）
+        <select id="poster-outer">
+          <option value="1" selected>显示外层</option>
+          <option value="0">仅内层</option>
+        </select>
+      </label>
+      <label>底部像素铭牌（英文/数字，可选）
+        <input id="poster-title" type="text" maxlength="20" placeholder="例如 WISHINGSKIN" />
+      </label>
+    </div>
+    <div class="row-actions">
+      <button id="btn-poster-gen" type="button" class="primary">生成 / 刷新透明海报</button>
+      <button id="btn-poster-dl" type="button" disabled>下载透明 PNG 海报</button>
+      <button id="btn-poster-clear-draft" type="button" hidden>清除草稿并改用当前角色</button>
+    </div>
+    <p id="poster-status" class="sub" hidden></p>
+    <div id="poster-stage" class="checkerboard" hidden>
+      <img id="img-poster" class="pixel" style="max-width:100%;height:auto;border:none;background:transparent" alt="透明背景角色海报" />
+    </div>
+  </section>
 </div>
 
 <script>
@@ -140,6 +189,9 @@
   let publicUrlFromServer = '';
   let siteOrigin = '';
   let renderSeq = 0;
+  let draftPoster = null;
+  let lastPosterBase64 = '';
+  let lastPosterFilename = 'character-poster.png';
 
   function effectiveOrigin() {
     return publicUrlFromServer || siteOrigin || 'https://你的皮肤站域名';
@@ -181,6 +233,18 @@
       if (document.getElementById('char-select').value) {
         updateUrls();
       }
+    }
+    if (ctx.draftPoster && typeof ctx.draftPoster === 'object' && (ctx.draftPoster.skinPngBase64 || ctx.draftPoster.capePngBase64)) {
+      draftPoster = ctx.draftPoster;
+      document.getElementById('draft-pill').hidden = false;
+      document.getElementById('btn-poster-clear-draft').hidden = false;
+      if (ctx.draftPoster.title && !document.getElementById('poster-title').value) {
+        document.getElementById('poster-title').value = String(ctx.draftPoster.title).toUpperCase().replace(/[^A-Z0-9 _:-]/g, '').slice(0, 20);
+      }
+      if (ctx.draftPoster.capePngBase64 && !ctx.draftPoster.skinPngBase64) {
+        document.getElementById('poster-view').value = 'back';
+      }
+      void renderPoster();
     }
     requestAnimationFrame(postResize);
   }
@@ -329,11 +393,86 @@
       sel.appendChild(opt);
     }
     void renderSelected();
+    if (!draftPoster) void renderPoster();
+  }
+
+  async function renderPoster() {
+    const statusEl = document.getElementById('poster-status');
+    const stageEl = document.getElementById('poster-stage');
+    const imgEl = document.getElementById('img-poster');
+    const dlBtn = document.getElementById('btn-poster-dl');
+    const charName = document.getElementById('char-select').value;
+    if (!draftPoster && !charName) {
+      stageEl.hidden = true;
+      dlBtn.disabled = true;
+      return;
+    }
+    statusEl.hidden = false;
+    statusEl.textContent = '正在渲染透明背景海报...';
+    const title = document.getElementById('poster-title').value.trim();
+    const payload = {
+      view: document.getElementById('poster-view').value,
+      scale: Number(document.getElementById('poster-scale').value) || 12,
+      withOuter: document.getElementById('poster-outer').value !== '0',
+      title: title || undefined,
+      showTitle: Boolean(title)
+    };
+    if (draftPoster) {
+      if (draftPoster.skinPngBase64) payload.skinPngBase64 = draftPoster.skinPngBase64;
+      if (draftPoster.capePngBase64) payload.capePngBase64 = draftPoster.capePngBase64;
+      if (draftPoster.model) payload.model = draftPoster.model;
+      lastPosterFilename = 'wishingskin-poster-' + (draftPoster.model || 'draft') + '.png';
+    } else {
+      payload.characterName = charName;
+      lastPosterFilename = charName + '-poster-' + payload.view + '.png';
+    }
+    try {
+      const res = await callPlugin('POST', '/poster', payload);
+      if (res && res.status === 200 && res.body && res.body.bodyBase64) {
+        lastPosterBase64 = res.body.bodyBase64;
+        imgEl.src = 'data:' + (res.body.contentType || 'image/png') + ';base64,' + lastPosterBase64;
+        stageEl.hidden = false;
+        dlBtn.disabled = false;
+        statusEl.hidden = true;
+      } else {
+        const msg = (res && res.body && res.body.error) || '生成透明海报失败';
+        statusEl.textContent = msg;
+        dlBtn.disabled = true;
+      }
+    } catch (err) {
+      statusEl.textContent = (err && err.message) || '生成透明海报失败';
+      dlBtn.disabled = true;
+    }
+    requestAnimationFrame(postResize);
   }
 
   for (const id of ['char-select', 'card-theme', 'av-size', 'body-side']) {
-    document.getElementById(id).addEventListener('change', () => void renderSelected());
+    document.getElementById(id).addEventListener('change', () => {
+      void renderSelected();
+      if (id === 'char-select' && !draftPoster) void renderPoster();
+    });
   }
+  for (const id of ['poster-view', 'poster-scale', 'poster-outer']) {
+    document.getElementById(id).addEventListener('change', () => void renderPoster());
+  }
+  document.getElementById('btn-poster-gen').addEventListener('click', () => void renderPoster());
+  document.getElementById('btn-poster-clear-draft').addEventListener('click', () => {
+    draftPoster = null;
+    document.getElementById('draft-pill').hidden = true;
+    document.getElementById('btn-poster-clear-draft').hidden = true;
+    void renderPoster();
+  });
+  document.getElementById('btn-poster-dl').addEventListener('click', async () => {
+    if (!lastPosterBase64) return;
+    try {
+      await callHost('downloadFile', { filename: lastPosterFilename, pngBase64: lastPosterBase64 });
+    } catch {
+      const a = document.createElement('a');
+      a.href = 'data:image/png;base64,' + lastPosterBase64;
+      a.download = lastPosterFilename;
+      a.click();
+    }
+  });
 
   document.addEventListener('click', async (e) => {
     const btn = e.target.closest('button[data-copy]');

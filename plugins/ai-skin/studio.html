@@ -110,6 +110,9 @@
   .hist-meta small { font-size: 12px; color: var(--muted); }
   .hist-actions { display: flex; flex-wrap: wrap; gap: 6px; }
   .hist-actions button, .hist-actions a { min-height: 30px; padding: 4px 10px; font-size: 12px; border-radius: var(--radius-ctl); border: 1px solid var(--border); background: var(--panel); color: var(--ink); text-decoration: none; display: inline-flex; align-items: center; cursor: pointer; }
+  .cand-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+  .cand-card { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-ctl); background: var(--subtle); justify-items: center; text-align: center; }
+  .cand-card img { width: 100%; max-width: 220px; height: 180px; object-fit: contain; border-radius: 6px; background: var(--panel); border: 1px solid var(--border); }
 </style>
 </head>
 <body>
@@ -156,13 +159,33 @@
     </div>
 
     <div class="grid-2">
+      <label>创作类型
+        <select id="asset-kind">
+          <option value="skin" selected>角色皮肤 (64×64)</option>
+          <option value="cape">披风与鞘翅 (2:1 UV)</option>
+        </select>
+      </label>
+      <label id="cape-res-wrap" hidden>披风分辨率
+        <select id="cape-res">
+          <option value="64x32" selected>标准高清（64×32）</option>
+          <option value="128x64">精细高清（128×64）</option>
+          <option value="256x128">超清细节（256×128）</option>
+        </select>
+      </label>
       <label>生成引擎
         <select id="engine"></select>
       </label>
-      <label>手臂模型
+      <label id="model-wrap">手臂模型
         <select id="model">
           <option value="default">经典手臂（Steve 4px）</option>
           <option value="slim">纤细手臂（Alex 3px）</option>
+        </select>
+      </label>
+      <label id="cand-wrap" hidden>草案数量（选定前不扣费）
+        <select id="candidate-count">
+          <option value="1" selected>1 版直接生成并投影</option>
+          <option value="2">2 版正交草案择一投影</option>
+          <option value="3">3 版正交草案择一投影</option>
         </select>
       </label>
       <label>风格倾向（可选）
@@ -203,9 +226,14 @@
             <input id="byok-url" type="url" maxlength="2048" placeholder="https://api.openai.com/v1/chat/completions" />
           </label>
           <label>模型名称
-            <input id="byok-model" type="text" maxlength="160" placeholder="gpt-4o-mini" />
+            <div class="byok-key-row">
+              <input id="byok-model" type="text" list="byok-model-datalist" maxlength="160" placeholder="gpt-4o-mini" />
+              <button id="byok-fetch-models-btn" type="button">拉取模型列表</button>
+            </div>
+            <datalist id="byok-model-datalist"></datalist>
           </label>
         </div>
+        <div id="byok-model-chips" class="chips" hidden></div>
         <label>API Key（不会持久化）
           <div class="byok-key-row">
             <input id="byok-key" type="password" maxlength="4096" autocomplete="off" spellcheck="false" placeholder="sk-..." />
@@ -238,6 +266,17 @@
     </div>
   </section>
 
+  <section id="candidates-card" class="card" hidden>
+    <div class="meta-bar" style="justify-content:space-between">
+      <div>
+        <h2>挑选草案并执行 UV 投影（选定后才扣费）</h2>
+        <p id="cand-sub" class="sub">请对比以下 AI 生成草案，选定最满意的一版以完成规范投影与结算。</p>
+      </div>
+      <span id="cand-status" class="msg"></span>
+    </div>
+    <div id="candidates-grid" class="cand-grid"></div>
+  </section>
+
   <section id="result-card" class="card" hidden>
     <div class="meta-bar" style="justify-content:space-between">
       <div>
@@ -245,9 +284,11 @@
         <p id="result-summary" class="sub"></p>
       </div>
       <div class="row">
-        <button id="dl-btn" type="button">下载 64×64 PNG</button>
+        <button id="toggle-elytra-btn" type="button" hidden>3D 切换：披风 / 鞘翅</button>
+        <button id="dl-btn" type="button">下载 PNG</button>
         <button id="refine-btn" type="button" hidden>在此基础上微调</button>
         <button id="edit-in-editor-btn" type="button" hidden>送入编辑器精修</button>
+        <button id="poster-handoff-btn" type="button" hidden>导出透明背景海报</button>
       </div>
     </div>
 
@@ -301,6 +342,9 @@
   let jobStartedAt = 0;
   let dirty = false;
   let hasSkinEditor = false;
+  let hasRenderCard = false;
+  let previewCapeEquip = 'cape';
+  let awaitingJob = null;
 
   function postResize() {
     window.parent.postMessage({
@@ -352,6 +396,7 @@
     const tools = Array.isArray(ctx.availableTools) ? ctx.availableTools : null;
     if (tools) {
       hasSkinEditor = tools.some(t => t && t.pluginId === 'wishingskin.skin-editor' && t.frontendId === 'editor');
+      hasRenderCard = tools.some(t => t && t.pluginId === 'wishingskin.render-card' && t.frontendId === 'studio');
       syncEditorHandoffButtons();
     }
     requestAnimationFrame(postResize);
@@ -616,13 +661,24 @@
 
   function updateEngineTip() {
     const eng = document.getElementById('engine').value;
+    const isCape = document.getElementById('asset-kind').value === 'cape';
+    document.getElementById('cand-wrap').hidden = eng !== 'image_api';
+    document.getElementById('cape-res-wrap').hidden = !isCape;
+    document.getElementById('model-wrap').hidden = isCape;
+    document.getElementById('prompt').placeholder = isCape
+      ? '描述披风与鞘翅图案、纹章与配色（例如：黑金配色龙纹披风，金色镶边与中心烈焰徽记）'
+      : '描述发型发色、瞳色、服饰外套、配饰、鞋履以及期望配色（例如：黑发红瞳少年穿着暗红风衣配黑色工装靴）';
     const tip = document.getElementById('engine-tip');
     if (eng === 'structured_llm') {
       tip.hidden = false;
-      tip.textContent = '已启用 D2-Strict 分面像素精绘：纯文本即可直绘 64×64 双层像素皮肤（含可开关帽饰/外套/袖套），支持连续局部对话微调。';
+      tip.textContent = isCape
+        ? '已启用文本直绘披风模式：AI 直接构思 10×16 披风像素阵列并自动派生匹配鞘翅纹理。'
+        : '已启用 D2-Strict 分面像素精绘：纯文本即可直绘 64×64 双层像素皮肤（含可开关帽饰/外套/袖套），支持连续局部对话微调。';
     } else if (eng === 'image_api') {
       tip.hidden = false;
-      tip.textContent = '已启用 B2-v2 正交双视图投影：先生成正反立绘再自动投影与 36 色像素量化，复杂二次元或繁复花纹表现更自然，全贴图融合于基础层。';
+      tip.textContent = isCape
+        ? '已启用图像生成披风模式：生成高清纹章画作后裁切量化至披风+鞘翅双 UV，可选多草案择一投影。'
+        : '已启用 B2-v2 正交双视图投影：先生成正反立绘再自动投影与 36 色像素量化，可一次生成 2~3 版草案供择一投影。';
     } else if (eng === 'async_worker') {
       tip.hidden = false;
       tip.textContent = '已选择专用异步推理节点（适合本地或云端 Minecraft Skin LoRA / Diffusion 服务，返回 ortho_b2 时也会自动投影）。';
@@ -740,6 +796,8 @@
   function syncEditorHandoffButtons() {
     const resBtn = document.getElementById('edit-in-editor-btn');
     if (resBtn) resBtn.hidden = !(hasSkinEditor && activeJob && activeJob.pngBase64);
+    const posterBtn = document.getElementById('poster-handoff-btn');
+    if (posterBtn) posterBtn.hidden = !(hasRenderCard && activeJob && activeJob.pngBase64);
     document.querySelectorAll('.hist-edit-btn').forEach((btn) => {
       btn.hidden = !hasSkinEditor;
     });
@@ -748,48 +806,132 @@
 
   async function openInSkinEditor(item, preferInputName) {
     if (!item || !item.pngBase64) return;
+    const isCape = item.assetKind === 'cape';
     const inputName = preferInputName ? (document.getElementById('save-name').value || '').trim() : '';
-    const baseName = (inputName || item.prompt || 'AI 皮肤').trim().slice(0, 24);
+    const baseName = (inputName || item.prompt || (isCape ? 'AI 披风' : 'AI 皮肤')).trim().slice(0, 24);
     setDirty(false);
+    const handoffCtx = isCape
+      ? { draftCape: { pngBase64: item.pngBase64, name: baseName + '（精修）', nonce: (item.jobId || 'draft') + '-' + Date.now() } }
+      : { draftSkin: { pngBase64: item.pngBase64, model: item.model === 'slim' ? 'slim' : 'default', name: baseName + '（精修）', nonce: (item.jobId || 'draft') + '-' + Date.now() } };
     try {
       await callHost('openPluginTool', {
         pluginId: 'wishingskin.skin-editor',
         frontendId: 'editor',
-        context: {
-          draftSkin: {
-            pngBase64: item.pngBase64,
-            model: item.model === 'slim' ? 'slim' : 'default',
-            name: baseName + '（精修）',
-            nonce: (item.jobId || 'draft') + '-' + Date.now()
-          }
-        }
+        context: handoffCtx
       });
     } catch (err) {
       setStatus((err && err.message) || '无法打开在线皮肤编辑器', 'err');
     }
   }
 
+  async function openInRenderPoster(item) {
+    if (!item || !item.pngBase64) return;
+    const isCape = item.assetKind === 'cape';
+    const titleRaw = (document.getElementById('save-name').value || item.prompt || 'WISHINGSKIN').trim().slice(0, 20);
+    const draftPoster = isCape
+      ? { capePngBase64: item.pngBase64, model: 'default', title: titleRaw }
+      : { skinPngBase64: item.pngBase64, model: item.model === 'slim' ? 'slim' : 'default', title: titleRaw };
+    setDirty(false);
+    try {
+      await callHost('openPluginTool', {
+        pluginId: 'wishingskin.render-card',
+        frontendId: 'studio',
+        context: { draftPoster }
+      });
+    } catch (err) {
+      setStatus((err && err.message) || '无法打开玩家名片海报导出工具', 'err');
+    }
+  }
+
+  function showCandidateSelector(job) {
+    awaitingJob = job;
+    document.getElementById('result-card').hidden = true;
+    const card = document.getElementById('candidates-card');
+    const grid = document.getElementById('candidates-grid');
+    const msg = document.getElementById('cand-status');
+    msg.className = 'msg';
+    msg.textContent = '';
+    grid.innerHTML = '';
+    const cands = Array.isArray(job.candidates) ? job.candidates : [];
+    for (const c of cands) {
+      const box = document.createElement('div');
+      box.className = 'cand-card';
+      const img = document.createElement('img');
+      img.src = 'data:image/png;base64,' + c.previewBase64;
+      img.alt = c.label || ('草案 #' + (c.index + 1));
+      const tag = document.createElement('span');
+      tag.className = 'badge' + (c.looksOrtho ? ' accent' : '');
+      tag.textContent = (c.label || ('草案 #' + (c.index + 1))) + (c.looksOrtho ? ' · 正交识别' : '');
+      const pickBtn = document.createElement('button');
+      pickBtn.type = 'button';
+      pickBtn.className = 'primary';
+      pickBtn.textContent = '选定此草案并投影';
+      pickBtn.addEventListener('click', async () => {
+        const allBtns = grid.querySelectorAll('button');
+        allBtns.forEach(b => { b.disabled = true; });
+        msg.className = 'msg';
+        msg.textContent = '正在投影并校验草案 #' + (c.index + 1) + '…';
+        try {
+          const selRes = await callPlugin('POST', '/jobs/select', { jobId: job.jobId, index: c.index }, undefined, 65000);
+          if (selRes.status !== 200 || !selRes.body) {
+            msg.className = 'msg err';
+            msg.textContent = (selRes.body && selRes.body.error) || '投影校验失败（未扣费），可尝试选择其他草案';
+            allBtns.forEach(b => { b.disabled = false; });
+            return;
+          }
+          card.hidden = true;
+          awaitingJob = null;
+          showJobResult(selRes.body, true);
+          setStatus('草案选定并完成 UV 投影，满意后可保存至衣柜！', 'ok');
+          await Promise.all([loadConfig(), loadHistory()]);
+        } catch (err) {
+          msg.className = 'msg err';
+          msg.textContent = (err && err.message) || '选定草案失败';
+          allBtns.forEach(b => { b.disabled = false; });
+        }
+      });
+      box.append(img, tag, pickBtn);
+      grid.appendChild(box);
+    }
+    card.hidden = cands.length === 0;
+    requestAnimationFrame(postResize);
+  }
+
   function showJobResult(job, markUnsaved = true) {
     activeJob = job;
+    const isCape = job.assetKind === 'cape';
+    document.getElementById('candidates-card').hidden = true;
     document.getElementById('result-card').hidden = false;
-    document.getElementById('result-summary').textContent = (job.summary || '皮肤已通过 64×64 UV 规范质检') + (job.durationMs ? '（耗时 ' + job.durationMs + ' ms）' : '');
+    document.getElementById('result-summary').textContent = (job.summary || (isCape ? '披风与鞘翅 UV 校验完成' : '皮肤已通过 64×64 UV 规范质检')) + (job.durationMs ? '（耗时 ' + job.durationMs + ' ms）' : '');
     const frontEl = document.getElementById('prev-front');
     const backEl = document.getElementById('prev-back');
     if (job.frontPreviewBase64) frontEl.src = 'data:image/png;base64,' + job.frontPreviewBase64;
     else frontEl.removeAttribute('src');
     if (job.backPreviewBase64) backEl.src = 'data:image/png;base64,' + job.backPreviewBase64;
     else backEl.removeAttribute('src');
-    document.getElementById('prev-raw').src = 'data:image/png;base64,' + job.pngBase64;
-    document.getElementById('save-name').value = (job.prompt || 'AI 皮肤').slice(0, 28);
-    document.getElementById('refine-btn').hidden = !job.jobId;
+    const rawImg = document.getElementById('prev-raw');
+    rawImg.src = 'data:image/png;base64,' + job.pngBase64;
+    rawImg.style.width = isCape ? '128px' : '64px';
+    document.getElementById('save-name').value = (job.prompt || (isCape ? 'AI 披风' : 'AI 皮肤')).slice(0, 28);
+    document.getElementById('refine-btn').hidden = !job.jobId || isCape;
+    document.getElementById('toggle-elytra-btn').hidden = !isCape;
     document.getElementById('save-msg').textContent = '';
     syncEditorHandoffButtons();
 
-    callHost('setPreview', {
-      pngBase64: job.pngBase64,
-      model: job.model === 'slim' ? 'slim' : 'default',
-      title: 'AI 皮肤 3D 预览'
-    }).catch(() => {});
+    if (isCape) {
+      callHost('setPreview', {
+        capePngBase64: job.pngBase64,
+        backEquipment: previewCapeEquip,
+        model: 'default',
+        title: 'AI ' + (previewCapeEquip === 'elytra' ? '鞘翅' : '披风') + ' 3D 预览'
+      }).catch(() => {});
+    } else {
+      callHost('setPreview', {
+        pngBase64: job.pngBase64,
+        model: job.model === 'slim' ? 'slim' : 'default',
+        title: 'AI 皮肤 3D 预览'
+      }).catch(() => {});
+    }
 
     setDirty(markUnsaved);
     requestAnimationFrame(postResize);
@@ -825,7 +967,7 @@
         title.textContent = item.prompt || '未命名生成记录';
         const timeStr = item.createdAt ? new Date(item.createdAt).toLocaleString() : '';
         const info = document.createElement('small');
-        info.textContent = (item.model === 'slim' ? 'Alex 3px' : 'Steve 4px') + '  ' + timeStr;
+        info.textContent = (item.assetKind === 'cape' ? ('披风 ' + (item.capeResolution || '64x32')) : (item.model === 'slim' ? 'Alex 3px' : 'Steve 4px')) + '  ' + timeStr;
         const sum = document.createElement('small');
         sum.textContent = item.summary || '';
         meta.append(title, info);
@@ -838,8 +980,14 @@
         loadBtn.type = 'button';
         loadBtn.textContent = '载入预览';
         loadBtn.addEventListener('click', () => {
+          document.getElementById('asset-kind').value = item.assetKind === 'cape' ? 'cape' : 'skin';
+          if (item.assetKind === 'cape' && item.capeResolution) {
+            document.getElementById('cape-res').value = item.capeResolution;
+          } else {
+            document.getElementById('model').value = item.model === 'slim' ? 'slim' : 'default';
+          }
           document.getElementById('prompt').value = item.prompt || '';
-          document.getElementById('model').value = item.model === 'slim' ? 'slim' : 'default';
+          updateEngineTip();
           showJobResult(item, false);
           window.scrollTo({ top: 0, behavior: 'smooth' });
         });
@@ -847,6 +995,7 @@
 
         const refBtn = document.createElement('button');
         refBtn.type = 'button';
+        refBtn.hidden = item.assetKind === 'cape';
         refBtn.textContent = '以此微调';
         refBtn.addEventListener('click', () => {
           document.getElementById('prompt').value = item.prompt || '';
@@ -927,7 +1076,11 @@
         }
         const job = res.body;
         updateStageUI(job.stage || '处理中…', job.status);
-        if (job.status === 'succeeded') {
+        if (job.status === 'awaiting_selection') {
+          stopJobProgressUI();
+          showCandidateSelector(job);
+          setStatus(job.stage || '请选择其中一版草案完成投影与结算。', 'ok');
+        } else if (job.status === 'succeeded') {
           stopJobProgressUI();
           showJobResult(job, true);
           setStatus('生成完成！可先查看 3D 预览，满意后再保存至衣柜。', 'ok');
@@ -992,6 +1145,10 @@
     }
   });
 
+  document.getElementById('asset-kind').addEventListener('change', () => {
+    setRefine(null);
+    updateEngineTip();
+  });
   document.getElementById('clear-ref-btn').addEventListener('click', () => setReferenceImage('', ''));
   document.getElementById('engine').addEventListener('change', () => {
     saveCurrentBYOKDraft();
@@ -1033,7 +1190,7 @@
     msgEl.className = 'msg';
     msgEl.textContent = '正在验证接口连通性与响应解析…';
     try {
-      const res = await callPlugin('POST', '/byok/test', { engine: eng, byok }, undefined, 32000);
+      const res = await callPlugin('POST', '/byok/test', { engine: eng, byok }, undefined, 65000);
       if (res.status !== 200) {
         msgEl.className = 'msg err';
         msgEl.textContent = (res.body && res.body.error) || '接口测试失败';
@@ -1052,6 +1209,62 @@
     } finally {
       btn.disabled = false;
       btn.textContent = '测试接口连通性';
+      requestAnimationFrame(postResize);
+    }
+  });
+  document.getElementById('byok-fetch-models-btn').addEventListener('click', async () => {
+    const eng = document.getElementById('engine').value;
+    const byok = buildBYOKPayload(eng);
+    const msgEl = document.getElementById('byok-test-msg');
+    const dl = document.getElementById('byok-model-datalist');
+    const chipsEl = document.getElementById('byok-model-chips');
+    if (!byok || !byok.apiUrl || !byok.apiKey) {
+      msgEl.className = 'msg err';
+      msgEl.textContent = '请先填写 HTTPS 接口地址和 API Key';
+      return;
+    }
+    const btn = document.getElementById('byok-fetch-models-btn');
+    btn.disabled = true;
+    btn.textContent = '拉取中…';
+    msgEl.className = 'msg';
+    msgEl.textContent = '正在向上游查询可用模型列表…';
+    try {
+      const res = await callPlugin('POST', '/models', { engine: eng, byok }, undefined, 65000);
+      if (res.status !== 200) {
+        msgEl.className = 'msg err';
+        msgEl.textContent = (res.body && res.body.error) || '拉取模型列表失败';
+        return;
+      }
+      const models = (res.body && Array.isArray(res.body.models)) ? res.body.models : [];
+      dl.innerHTML = '';
+      chipsEl.innerHTML = '';
+      for (const id of models) {
+        const opt = document.createElement('option');
+        opt.value = id;
+        dl.appendChild(opt);
+      }
+      for (const id of models.slice(0, 14)) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'chip';
+        chip.textContent = id;
+        chip.addEventListener('click', () => {
+          document.getElementById('byok-model').value = id;
+          saveCurrentBYOKDraft();
+        });
+        chipsEl.appendChild(chip);
+      }
+      chipsEl.hidden = models.length === 0;
+      msgEl.className = models.length > 0 ? 'msg ok' : 'msg';
+      msgEl.textContent = models.length > 0
+        ? `已拉取 ${models.length} 个模型（可在输入框补全或点击下方快速填入）`
+        : '接口返回成功，但列表为空';
+    } catch (err) {
+      msgEl.className = 'msg err';
+      msgEl.textContent = (err && err.message) || '拉取模型列表超时或失败';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '拉取模型列表';
       requestAnimationFrame(postResize);
     }
   });
@@ -1084,6 +1297,19 @@
   document.getElementById('edit-in-editor-btn').addEventListener('click', () => {
     void openInSkinEditor(activeJob, true);
   });
+  document.getElementById('poster-handoff-btn').addEventListener('click', () => {
+    void openInRenderPoster(activeJob);
+  });
+  document.getElementById('toggle-elytra-btn').addEventListener('click', () => {
+    if (!activeJob || activeJob.assetKind !== 'cape') return;
+    previewCapeEquip = previewCapeEquip === 'cape' ? 'elytra' : 'cape';
+    callHost('setPreview', {
+      capePngBase64: activeJob.pngBase64,
+      backEquipment: previewCapeEquip,
+      model: 'default',
+      title: 'AI ' + (previewCapeEquip === 'elytra' ? '鞘翅' : '披风') + ' 3D 预览'
+    }).catch(() => {});
+  });
 
   document.getElementById('dl-btn').addEventListener('click', () => {
     if (!activeJob || !activeJob.pngBase64) return;
@@ -1101,12 +1327,20 @@
     if (!prompt) { setStatus('请先输入角色外观描述', 'err'); return; }
     if (!engine) { setStatus('没有可用的 AI 生成引擎', 'err'); return; }
 
+    const assetKind = document.getElementById('asset-kind').value || 'skin';
     const payload = {
       prompt,
+      assetKind,
       engine,
       model: document.getElementById('model').value,
       style: document.getElementById('style').value
     };
+    if (assetKind === 'cape') {
+      payload.capeResolution = document.getElementById('cape-res').value || '64x32';
+    }
+    if (engine === 'image_api') {
+      payload.candidateCount = Number(document.getElementById('candidate-count').value) || 1;
+    }
     const byokPayload = buildBYOKPayload(engine);
     if (byokPayload) {
       if (!byokPayload.apiUrl || !byokPayload.apiKey) {

@@ -31,17 +31,23 @@ func TestTemplatesEndpointAndStaticAssets(t *testing.T) {
 	if err := json.Unmarshal(rt.Body, &out); err != nil {
 		t.Fatal(err)
 	}
-	if len(out.Templates) != 3 {
-		t.Fatalf("expected 3 templates, got %d", len(out.Templates))
+	if len(out.Templates) != 4 {
+		t.Fatalf("expected 4 templates, got %d", len(out.Templates))
 	}
 	for _, tpl := range out.Templates {
 		raw, err := base64.StdEncoding.DecodeString(tpl.PNGBase64)
 		if err != nil {
 			t.Fatalf("template %s bad base64: %v", tpl.ID, err)
 		}
+		wantH := 64
+		if tpl.Kind == "cape" {
+			wantH = 32
+		} else if tpl.Kind != "skin" {
+			t.Fatalf("template %s unexpected template kind %q", tpl.ID, tpl.Kind)
+		}
 		img, err := skinpng.DecodePNG(raw)
-		if err != nil || img.Bounds().Dx() != 64 || img.Bounds().Dy() != 64 {
-			t.Fatalf("template %s invalid dimensions %v err=%v", tpl.ID, img.Bounds(), err)
+		if err != nil || img.Bounds().Dx() != 64 || img.Bounds().Dy() != wantH {
+			t.Fatalf("template %s invalid dimensions %v want 64x%d err=%v", tpl.ID, img.Bounds(), wantH, err)
 		}
 	}
 
