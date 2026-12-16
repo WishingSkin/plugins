@@ -31,9 +31,9 @@
     {
       "id": "wishingskin.server-sync",
       "name": "社群与游戏服务器联动",
-      "version": "0.1.0",
-      "url": "https://github.com/WishingSkin/plugins/releases/download/server-sync-v0.1.0/wishingskin.server-sync-0.1.0.zip",
-      "sha256": "32ce4ecf117acec34a1341f602909b3a77c58132cc07eb1f40ed1fbf627274ea"
+      "version": "0.1.1",
+      "url": "https://github.com/WishingSkin/plugins/releases/download/server-sync-v0.1.1/wishingskin.server-sync-0.1.1.zip",
+      "sha256": "6440f843005adec1e4fb5e83c260f414d205af3d384c8cdcaa7d19a3041d6679"
     },
     {
       "id": "wishingskin.skin-editor",
