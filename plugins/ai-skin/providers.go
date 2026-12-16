@@ -8,21 +8,28 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
-	"mime/multipart"
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/WishingSkin/plugins/shared/skinpng"
 )
 
-const maxUpstreamImageBytes = 12 << 20
-const maxUpstreamJSONBytes = 2 << 20
+const (
+	maxUpstreamImageBytes  = 16 << 20
+	maxUpstreamJSONBytes   = 2 << 20
+	maxUpstreamStreamBytes = 4 << 20
+)
+
+// allowBYOKLoopbackForTest may be enabled only within package unit tests for httptest servers.
+var allowBYOKLoopbackForTest bool
 
 type aiGenerateInput struct {
 	Prompt         string
@@ -41,30 +48,67 @@ type aiGenerateOutput struct {
 	Summary   string
 }
 
-// newSafeAIClient builds an HTTP client enforcing HTTPS (or loopback HTTP; private LAN IPs allowed only when allowPrivate is true)
-// and strictly blocking cloud metadata / link-local / multicast addresses and redirects.
-func newSafeAIClient(rawURL string, allowPrivate bool, timeout time.Duration) (*http.Client, error) {
+func validateTargetURL(rawURL string, allowPrivate, strictPublicHTTPS bool) (*url.URL, bool, error) {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || len(rawURL) > 2048 || u.Host == "" || u.User != nil || u.Fragment != "" {
-		return nil, errors.New("接口 URL 配置无效")
+		return nil, false, errors.New("接口 URL 配置无效")
 	}
 	host := strings.ToLower(u.Hostname())
 	isLoopbackHost := host == "localhost" || host == "127.0.0.1" || host == "::1"
 	ipLiteral := net.ParseIP(host)
+	if ipLiteral != nil {
+		if ip4 := ipLiteral.To4(); ip4 != nil {
+			ipLiteral = ip4
+		}
+	}
 	isPrivateLiteral := ipLiteral != nil && (ipLiteral.IsPrivate() || ipLiteral.IsLoopback())
+
+	if strictPublicHTTPS {
+		allowTestLoopback := allowBYOKLoopbackForTest && isLoopbackHost
+		if u.Scheme == "http" {
+			if !allowTestLoopback {
+				return nil, false, errors.New("自带 API Key 模式仅允许公网 HTTPS 接口地址")
+			}
+		} else if u.Scheme != "https" {
+			return nil, false, errors.New("自带 API Key 模式仅允许公网 HTTPS 接口地址")
+		}
+		if !allowTestLoopback {
+			if isLoopbackHost {
+				return nil, false, errors.New("自带 API Key 模式禁止访问本机回环地址")
+			}
+			if ipLiteral != nil && (isForbiddenIP(ipLiteral) || ipLiteral.IsLoopback() || ipLiteral.IsPrivate() || !ipLiteral.IsGlobalUnicast()) {
+				return nil, false, errors.New("自带 API Key 模式禁止访问内网或保留 IP 地址")
+			}
+		}
+		return u, isLoopbackHost, nil
+	}
 
 	switch u.Scheme {
 	case "https":
 	case "http":
 		if !isLoopbackHost && !(allowPrivate && isPrivateLiteral) {
-			return nil, errors.New("仅允许 HTTPS 接口，或启用内网节点选项后使用局域网/回环 HTTP")
+			return nil, false, errors.New("仅允许 HTTPS 接口，或启用内网节点选项后使用局域网/回环 HTTP")
 		}
 	default:
-		return nil, errors.New("不支持的接口协议，请使用 https 或允许的 http")
+		return nil, false, errors.New("不支持的接口协议，请使用 https 或允许的 http")
 	}
 
 	if ipLiteral != nil && isForbiddenIP(ipLiteral) {
-		return nil, errors.New("禁止访问链路本地或元数据保留 IP 地址")
+		return nil, false, errors.New("禁止访问链路本地或元数据保留 IP 地址")
+	}
+	return u, isLoopbackHost, nil
+}
+
+// newSafeAIClient builds an HTTP client enforcing HTTPS (or loopback HTTP; private LAN IPs allowed only when allowPrivate is true)
+// and strictly blocking cloud metadata / link-local / multicast addresses and redirects.
+func newSafeAIClient(rawURL string, allowPrivate bool, timeout time.Duration) (*http.Client, error) {
+	return newSafeAIClientWithMode(rawURL, allowPrivate, false, timeout)
+}
+
+func newSafeAIClientWithMode(rawURL string, allowPrivate, strictPublicHTTPS bool, timeout time.Duration) (*http.Client, error) {
+	_, isLoopbackHost, err := validateTargetURL(rawURL, allowPrivate, strictPublicHTTPS)
+	if err != nil {
+		return nil, err
 	}
 
 	dialer := &net.Dialer{Timeout: min(15*time.Second, timeout)}
@@ -80,8 +124,23 @@ func newSafeAIClient(rawURL string, allowPrivate bool, timeout time.Duration) (*
 			}
 			for _, ipAddr := range ips {
 				ip := ipAddr.IP
+				if ip4 := ip.To4(); ip4 != nil {
+					ip = ip4
+				}
 				if isForbiddenIP(ip) {
 					return nil, errors.New("目标地址解析到受限元数据或保留网段")
+				}
+				if strictPublicHTTPS {
+					if allowBYOKLoopbackForTest && isLoopbackHost {
+						if !ip.IsLoopback() {
+							return nil, errors.New("回环域名必须解析到本机回环地址")
+						}
+						continue
+					}
+					if ip.IsLoopback() || ip.IsPrivate() || !ip.IsGlobalUnicast() {
+						return nil, errors.New("自带 API Key 模式禁止访问内网或回环地址")
+					}
+					continue
 				}
 				if isLoopbackHost {
 					if !ip.IsLoopback() {
@@ -110,127 +169,26 @@ func isForbiddenIP(ip net.IP) bool {
 	return ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified()
 }
 
+func redactSecret(msg string, secrets ...string) string {
+	out := msg
+	for _, s := range secrets {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		out = strings.ReplaceAll(out, s, "[REDACTED]")
+		if esc := url.QueryEscape(s); esc != "" && esc != s {
+			out = strings.ReplaceAll(out, esc, "[REDACTED]")
+		}
+	}
+	return out
+}
+
 func normalizeEndpointURL(rawURL, defaultSuffix, detectSuffix string) string {
-	trimmed := strings.TrimRight(strings.TrimSpace(rawURL), "/")
-	if trimmed == "" {
-		return ""
-	}
-	u, err := url.Parse(trimmed)
-	if err != nil {
-		return trimmed
-	}
-	p := strings.TrimRight(u.Path, "/")
-	if p == "" {
-		u.Path = defaultSuffix
-		return u.String()
-	}
-	if !strings.HasSuffix(p, detectSuffix) && (strings.HasSuffix(p, "/v1") || strings.HasSuffix(p, "/openai")) {
-		u.Path = p + strings.TrimPrefix(defaultSuffix, "/v1")
-		return u.String()
-	}
-	return trimmed
+	return normalizeOpenAIStyleEndpoint(rawURL, defaultSuffix, detectSuffix)
 }
 
-func generateStructuredLLM(ctx context.Context, cfg aiConfig, in aiGenerateInput) (aiGenerateOutput, error) {
-	endpoint := normalizeEndpointURL(cfg.LLMApiURL, "/v1/chat/completions", "/chat/completions")
-	client, err := newSafeAIClient(endpoint, cfg.AllowPrivateWorker, cfg.Timeout)
-	if err != nil {
-		return aiGenerateOutput{}, err
-	}
-	modelName := cfg.LLMModel
-	if modelName == "" {
-		modelName = "gpt-4o-mini"
-	}
-
-	if cfg.LLMRenderMode == "recipe" || (in.BaseRecipe != nil && in.BasePixelSpec == nil) {
-		return generateStructuredLLMRecipe(ctx, cfg, client, endpoint, modelName, in)
-	}
-	return generateStructuredLLMPixelGrid(ctx, cfg, client, endpoint, modelName, in)
-}
-
-func callStructuredChat(ctx context.Context, cfg aiConfig, client *http.Client, endpoint, modelName string, messages []map[string]any, hasRef bool) (string, error) {
-	doReq := func(useJSONFormat bool) (int, []byte, error) {
-		payload := map[string]any{
-			"model":       modelName,
-			"messages":    messages,
-			"temperature": 0.55,
-		}
-		if useJSONFormat {
-			payload["response_format"] = map[string]string{"type": "json_object"}
-		}
-		rawBody, _ := json.Marshal(payload)
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(rawBody))
-		if err != nil {
-			return 0, nil, err
-		}
-		req.Header.Set("Content-Type", "application/json")
-		if cfg.LLMApiKey != "" {
-			req.Header.Set("Authorization", "Bearer "+cfg.LLMApiKey)
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			if errors.Is(err, context.DeadlineExceeded) {
-				return 0, nil, errors.New("文本模型请求超时，可在插件设置调高 timeout_seconds 后重试（未扣费）")
-			}
-			return 0, nil, fmt.Errorf("文本模型请求失败: %w", err)
-		}
-		defer resp.Body.Close()
-		bodyBytes, readErr := io.ReadAll(io.LimitReader(resp.Body, maxUpstreamJSONBytes))
-		if readErr != nil {
-			return resp.StatusCode, nil, readErr
-		}
-		return resp.StatusCode, bodyBytes, nil
-	}
-
-	status, bodyBytes, err := doReq(true)
-	if err != nil {
-		return "", err
-	}
-	if status == http.StatusBadRequest && strings.Contains(strings.ToLower(string(bodyBytes)), "response_format") {
-		status, bodyBytes, err = doReq(false)
-		if err != nil {
-			return "", err
-		}
-	}
-	if hasRef && status == http.StatusBadRequest {
-		low := strings.ToLower(string(bodyBytes))
-		if strings.Contains(low, "image") || strings.Contains(low, "vision") || strings.Contains(low, "multimodal") || strings.Contains(low, "content") {
-			return "", errors.New("当前配置的文本模型不支持图片输入，请在后台切换为支持视觉的多模态模型（未扣费）")
-		}
-	}
-	if status < 200 || status >= 300 {
-		return "", fmt.Errorf("文本模型返回 HTTP %d（未扣费）", status)
-	}
-
-	var chatResp struct {
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	if err := json.Unmarshal(bodyBytes, &chatResp); err != nil || len(chatResp.Choices) == 0 {
-		return "", errors.New("文本模型响应格式无效（未扣费）")
-	}
-	return chatResp.Choices[0].Message.Content, nil
-}
-
-func buildLLMUserContent(userText string, refImage []byte) any {
-	if len(refImage) == 0 {
-		return userText
-	}
-	mime := http.DetectContentType(refImage)
-	if mime != "image/jpeg" {
-		mime = "image/png"
-	}
-	dataURI := "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(refImage)
-	return []map[string]any{
-		{"type": "text", "text": userText},
-		{"type": "image_url", "image_url": map[string]string{"url": dataURI}},
-	}
-}
-
-func generateStructuredLLMRecipe(ctx context.Context, cfg aiConfig, client *http.Client, endpoint, modelName string, in aiGenerateInput) (aiGenerateOutput, error) {
+func generateStructuredLLMRecipe(ctx context.Context, cfg aiConfig, modelName string, in aiGenerateInput) (aiGenerateOutput, error) {
 	systemPrompt := `You are a Minecraft skin character designer. Output ONLY a single valid JSON object (no markdown commentary outside JSON) with keys:
 "summary" (short Chinese description <= 40 chars),
 "model" ("default" or "slim"),
@@ -272,11 +230,7 @@ func generateStructuredLLMRecipe(ctx context.Context, cfg aiConfig, client *http
 		userParts = append(userParts, "Refine the existing recipe (keep attributes not changed by the user's new instruction): "+string(encodedBase))
 	}
 
-	messages := []map[string]any{
-		{"role": "system", "content": systemPrompt},
-		{"role": "user", "content": buildLLMUserContent(strings.Join(userParts, "\n"), in.ReferenceImage)},
-	}
-	rawContent, err := callStructuredChat(ctx, cfg, client, endpoint, modelName, messages, len(in.ReferenceImage) > 0)
+	rawContent, err := callStructuredLLMText(ctx, cfg, modelName, systemPrompt, strings.Join(userParts, "\n"), in.ReferenceImage, nil)
 	if err != nil {
 		return aiGenerateOutput{}, err
 	}
@@ -301,7 +255,7 @@ func generateStructuredLLMRecipe(ctx context.Context, cfg aiConfig, client *http
 	}, nil
 }
 
-func generateStructuredLLMPixelGrid(ctx context.Context, cfg aiConfig, client *http.Client, endpoint, modelName string, in aiGenerateInput) (aiGenerateOutput, error) {
+func generateStructuredLLMPixelGrid(ctx context.Context, cfg aiConfig, modelName string, in aiGenerateInput) (aiGenerateOutput, error) {
 	armW := 4
 	if in.Model == "slim" {
 		armW = 3
@@ -344,11 +298,8 @@ Concise 8x8 hue-shifted head.front example:
 		userParts = append(userParts, "Refine the existing pixel skin spec below. You may return a partial JSON patch containing ONLY updated palette keys and modified faces (unchanged parts will be preserved), OR a full spec:\n"+string(baseJSON))
 	}
 
-	messages := []map[string]any{
-		{"role": "system", "content": systemPrompt},
-		{"role": "user", "content": buildLLMUserContent(strings.Join(userParts, "\n"), in.ReferenceImage)},
-	}
-	rawContent, err := callStructuredChat(ctx, cfg, client, endpoint, modelName, messages, len(in.ReferenceImage) > 0)
+	userPrompt := strings.Join(userParts, "\n")
+	rawContent, err := callStructuredLLMText(ctx, cfg, modelName, systemPrompt, userPrompt, in.ReferenceImage, nil)
 	if err != nil {
 		return aiGenerateOutput{}, err
 	}
@@ -388,13 +339,12 @@ Concise 8x8 hue-shifted head.front example:
 
 	norm, legacyRecipe, img, valErrs, valErr := parseAndRender(rawContent)
 	if valErr != nil && len(valErrs) > 0 {
-		// One automatic repair turn when schema/dimensions or completeness checks fail.
 		repairMsg := fmt.Sprintf("Your JSON failed D2-Strict validation with these exact errors:\n- %s\nFix EVERY listed issue (fill any missing base faces and match exact WxH dimensions for %s model armW=%d, keeping all palette symbols defined) and output ONLY the corrected valid JSON object.", strings.Join(valErrs, "\n- "), in.Model, armW)
-		repairMessages := append(messages,
-			map[string]any{"role": "assistant", "content": rawContent},
-			map[string]any{"role": "user", "content": repairMsg},
-		)
-		if repairedReply, rErr := callStructuredChat(ctx, cfg, client, endpoint, modelName, repairMessages, false); rErr == nil {
+		turns := []llmExtraTurn{
+			{Role: "assistant", Text: rawContent},
+			{Role: "user", Text: repairMsg},
+		}
+		if repairedReply, rErr := callStructuredLLMText(ctx, cfg, modelName, systemPrompt, userPrompt, nil, turns); rErr == nil {
 			norm2, leg2, img2, _, valErr2 := parseAndRender(repairedReply)
 			if valErr2 == nil && img2 != nil {
 				norm, legacyRecipe, img, valErr = norm2, leg2, img2, nil
@@ -425,186 +375,6 @@ Concise 8x8 hue-shifted head.front example:
 		Image:     img,
 		PixelSpec: norm,
 		Summary:   norm.Summary,
-	}, nil
-}
-
-func generateImageAPI(ctx context.Context, cfg aiConfig, in aiGenerateInput) (aiGenerateOutput, error) {
-	endpoint := normalizeEndpointURL(cfg.ImageApiURL, "/v1/images/generations", "/images/generations")
-	useEdits := strings.HasSuffix(strings.TrimRight(endpoint, "/"), "/edits") || in.BaseSkin != nil || len(in.ReferenceImage) > 0
-	if useEdits && !strings.HasSuffix(strings.TrimRight(endpoint, "/"), "/edits") {
-		if strings.HasSuffix(strings.TrimRight(endpoint, "/"), "/images/generations") {
-			endpoint = strings.TrimSuffix(strings.TrimRight(endpoint, "/"), "/generations") + "/edits"
-		}
-	}
-	client, err := newSafeAIClient(endpoint, cfg.AllowPrivateWorker, cfg.Timeout)
-	if err != nil {
-		return aiGenerateOutput{}, err
-	}
-	modelName := cfg.ImageModel
-	if modelName == "" {
-		modelName = "gpt-image-1"
-	}
-
-	isDirectUV := cfg.ImageAPIMode == "direct_uv"
-	armSpec := "classic 4px arms"
-	if in.Model == "slim" {
-		armSpec = "slim 3px arms"
-	}
-
-	var fullPrompt string
-	if isDirectUV {
-		fullPrompt = fmt.Sprintf("64x64 pixel-art Minecraft skin texture UV unwrap sheet, flat front-projected UV texture atlas (head at top-left 8x8, torso below, arms and legs on standard Minecraft skin 1:1 grid), crisp unaliased pixels, %s skin model, character: %s", in.Model, in.Prompt)
-		if in.BaseSkin != nil {
-			fullPrompt = fmt.Sprintf("Refine the attached existing Minecraft skin UV texture sheet while strictly keeping every UV region aligned in exact 64x64 grid proportions (%s model). Requested changes: %s", in.Model, in.Prompt)
-		} else if len(in.ReferenceImage) > 0 {
-			fullPrompt = fmt.Sprintf("Convert the attached character reference image into a standard flat 64x64 Minecraft skin UV texture atlas (%s model), crisp pixel art matching UV layout: %s", in.Model, in.Prompt)
-		}
-	} else {
-		fullPrompt = fmt.Sprintf("Crisp flat orthographic 2D pixel-art Minecraft character turnaround sheet on pure solid bright green #00FF00 background. Left half: full-body strictly front view; right half: full-body strictly back view. Exact blocky Minecraft proportions (head:torso:legs = 8:12:12), exact blocky 8x8 square cube head sitting directly on shoulders, keep hats/ears/ribbons flat inside the 8x8 head cube without tall protruding horns or tall headdresses above the head, %s hanging straight vertically down at sides, hard pixelated nearest-neighbor edges, flat even lighting, no 3D perspective, no shadows, no floor, character: %s", armSpec, in.Prompt)
-		if in.BaseSkin != nil {
-			fullPrompt = fmt.Sprintf("Edit the attached Minecraft front+back orthographic turnaround sheet while strictly keeping blocky 8:12:12 front-left and back-right silhouettes, exact 8x8 square cube head without tall protruding hats/ears/horns above the head, %s, and pure solid #00FF00 background intact. Requested edits: %s", armSpec, in.Prompt)
-		} else if len(in.ReferenceImage) > 0 {
-			fullPrompt = fmt.Sprintf("Convert the attached reference character into a flat orthographic 2D pixel-art Minecraft turnaround sheet (left half front view, right half back view) on pure solid #00FF00 background, exact blocky 8:12:12 proportions with flat 8x8 square head sitting directly on shoulders (no tall protruding headdress/horns above head), %s, crisp unaliased pixels: %s", armSpec, in.Prompt)
-		}
-	}
-	if in.Style != "" {
-		fullPrompt += ", style: " + in.Style
-	}
-
-	var req *http.Request
-	if strings.HasSuffix(strings.TrimRight(endpoint, "/"), "/edits") {
-		var buf bytes.Buffer
-		mw := multipart.NewWriter(&buf)
-		_ = mw.WriteField("model", modelName)
-		_ = mw.WriteField("prompt", fullPrompt)
-		_ = mw.WriteField("n", "1")
-		_ = mw.WriteField("size", "1024x1024")
-		imgPayload := BuildUVGuidePNG(in.Model == "slim")
-		imgName := "uv-guide.png"
-		if in.BaseSkin != nil {
-			if isDirectUV {
-				imgPayload = UpscaleSkinForEditPNG(in.BaseSkin)
-				imgName = "base-skin.png"
-			} else {
-				imgPayload = RenderOrthoTurnaroundSheet(in.BaseSkin, in.Model == "slim")
-				imgName = "base-turnaround.png"
-			}
-		} else if len(in.ReferenceImage) > 0 {
-			imgPayload = in.ReferenceImage
-			imgName = "reference.png"
-			if http.DetectContentType(in.ReferenceImage) == "image/jpeg" {
-				imgName = "reference.jpg"
-			}
-		}
-		part, err := mw.CreateFormFile("image", imgName)
-		if err != nil {
-			return aiGenerateOutput{}, err
-		}
-		_, _ = part.Write(imgPayload)
-		_ = mw.Close()
-
-		req, err = http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &buf)
-		if err != nil {
-			return aiGenerateOutput{}, err
-		}
-		req.Header.Set("Content-Type", mw.FormDataContentType())
-	} else {
-		payload := map[string]any{
-			"model":  modelName,
-			"prompt": fullPrompt,
-			"n":      1,
-			"size":   "1024x1024",
-		}
-		rawBody, _ := json.Marshal(payload)
-		var err error
-		req, err = http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(rawBody))
-		if err != nil {
-			return aiGenerateOutput{}, err
-		}
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if cfg.ImageApiKey != "" {
-		req.Header.Set("Authorization", "Bearer "+cfg.ImageApiKey)
-	}
-
-	resp, err := client.Do(req)
-	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
-			return aiGenerateOutput{}, errors.New("图像接口生成超时（可在插件设置调高 timeout_seconds 或改用文本精绘，未扣费）")
-		}
-		return aiGenerateOutput{}, fmt.Errorf("图像接口请求失败: %w", err)
-	}
-	defer resp.Body.Close()
-	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxUpstreamImageBytes))
-	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
-			return aiGenerateOutput{}, errors.New("读取图像响应超时（可在插件设置调高 timeout_seconds，未扣费）")
-		}
-		return aiGenerateOutput{}, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return aiGenerateOutput{}, fmt.Errorf("图像接口返回 HTTP %d（未扣费）", resp.StatusCode)
-	}
-
-	var out struct {
-		Data []struct {
-			B64JSON string `json:"b64_json"`
-			URL     string `json:"url"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(bodyBytes, &out); err != nil || len(out.Data) == 0 {
-		return aiGenerateOutput{}, errors.New("图像接口返回格式无效（未扣费）")
-	}
-
-	var imgBytes []byte
-	if b64 := strings.TrimSpace(out.Data[0].B64JSON); b64 != "" {
-		imgBytes, err = base64.StdEncoding.DecodeString(stripDataURLPrefix(b64))
-		if err != nil {
-			return aiGenerateOutput{}, errors.New("无法解码图像 Base64（未扣费）")
-		}
-	} else if imgURL := strings.TrimSpace(out.Data[0].URL); imgURL != "" {
-		imgClient, err := newSafeAIClient(imgURL, cfg.AllowPrivateWorker, cfg.Timeout)
-		if err != nil {
-			return aiGenerateOutput{}, err
-		}
-		imgReq, err := http.NewRequestWithContext(ctx, http.MethodGet, imgURL, nil)
-		if err != nil {
-			return aiGenerateOutput{}, err
-		}
-		imgResp, err := imgClient.Do(imgReq)
-		if err != nil {
-			return aiGenerateOutput{}, fmt.Errorf("下载生成图像失败: %w", err)
-		}
-		defer imgResp.Body.Close()
-		if imgResp.StatusCode < 200 || imgResp.StatusCode >= 300 {
-			return aiGenerateOutput{}, fmt.Errorf("下载生成图像返回 HTTP %d（未扣费）", imgResp.StatusCode)
-		}
-		imgBytes, err = io.ReadAll(io.LimitReader(imgResp.Body, maxUpstreamImageBytes))
-		if err != nil {
-			return aiGenerateOutput{}, err
-		}
-	} else {
-		return aiGenerateOutput{}, errors.New("图像接口未返回图片数据（未扣费）")
-	}
-
-	decoded, _, err := image.Decode(bytes.NewReader(imgBytes))
-	if err != nil {
-		return aiGenerateOutput{}, errors.New("无法解码上游返回的图片格式（未扣费）")
-	}
-	nrgba := skinpng.ToNRGBA(decoded)
-	if !isDirectUV && LooksLikeOrthoTurnaround(nrgba) {
-		projected, projErr := ProjectOrthoTurnaroundToSkin(nrgba, in.Model == "slim", 36)
-		if projErr != nil {
-			return aiGenerateOutput{}, projErr
-		}
-		return aiGenerateOutput{
-			Image:   projected,
-			Summary: "正交投影生成：" + truncateRunes(in.Prompt, 32),
-		}, nil
-	}
-	return aiGenerateOutput{
-		Image:   nrgba,
-		Summary: "图像模型生成：" + truncateRunes(in.Prompt, 36),
 	}, nil
 }
 
@@ -639,7 +409,7 @@ func generateAsyncWorker(ctx context.Context, cfg aiConfig, in aiGenerateInput) 
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return aiGenerateOutput{}, fmt.Errorf("外部推理节点连接失败: %w", err)
+		return aiGenerateOutput{}, fmt.Errorf("外部推理节点连接失败: %s", redactSecret(err.Error(), cfg.WorkerSecret))
 	}
 	defer resp.Body.Close()
 	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxUpstreamImageBytes))
@@ -669,7 +439,7 @@ func generateAsyncWorker(ctx context.Context, cfg aiConfig, in aiGenerateInput) 
 	}
 
 	if strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "image/") {
-		decoded, _, err := image.Decode(bytes.NewReader(bodyBytes))
+		decoded, err := decodeSupportedImage(bodyBytes)
 		if err != nil {
 			return aiGenerateOutput{}, errors.New("无法解析推理节点返回的图像（未扣费）")
 		}
@@ -698,14 +468,14 @@ func generateAsyncWorker(ctx context.Context, cfg aiConfig, in aiGenerateInput) 
 			if msg == "" {
 				msg = "外部推理节点任务失败"
 			}
-			return aiGenerateOutput{}, errors.New(msg + "（未扣费）")
+			return aiGenerateOutput{}, errors.New(redactSecret(msg, cfg.WorkerSecret) + "（未扣费）")
 		}
 		if b64 := strings.TrimSpace(wp.PNGBase64); b64 != "" {
 			imgBytes, err := base64.StdEncoding.DecodeString(stripDataURLPrefix(b64))
 			if err != nil {
 				return aiGenerateOutput{}, errors.New("推理节点 pngBase64 无效（未扣费）")
 			}
-			decoded, _, err := image.Decode(bytes.NewReader(imgBytes))
+			decoded, err := decodeSupportedImage(imgBytes)
 			if err != nil {
 				return aiGenerateOutput{}, errors.New("无法解码推理节点返回图像（未扣费）")
 			}
@@ -725,14 +495,14 @@ func generateAsyncWorker(ctx context.Context, cfg aiConfig, in aiGenerateInput) 
 			}
 			imgResp, err := imgClient.Do(imgReq)
 			if err != nil {
-				return aiGenerateOutput{}, err
+				return aiGenerateOutput{}, errors.New(redactSecret(err.Error(), cfg.WorkerSecret))
 			}
 			imgBytes, readErr := io.ReadAll(io.LimitReader(imgResp.Body, maxUpstreamImageBytes))
 			imgResp.Body.Close()
 			if readErr != nil || imgResp.StatusCode < 200 || imgResp.StatusCode >= 300 {
 				return aiGenerateOutput{}, errors.New("无法获取推理节点输出图片（未扣费）")
 			}
-			decoded, _, err := image.Decode(bytes.NewReader(imgBytes))
+			decoded, err := decodeSupportedImage(imgBytes)
 			if err != nil {
 				return aiGenerateOutput{}, errors.New("无法解码推理节点图片（未扣费）")
 			}
@@ -771,7 +541,7 @@ func generateAsyncWorker(ctx context.Context, cfg aiConfig, in aiGenerateInput) 
 		}
 		pResp, err := pollClient.Do(pReq)
 		if err != nil {
-			return aiGenerateOutput{}, fmt.Errorf("轮询外部节点失败: %w", err)
+			return aiGenerateOutput{}, fmt.Errorf("轮询外部节点失败: %s", redactSecret(err.Error(), cfg.WorkerSecret))
 		}
 		pBytes, readErr := io.ReadAll(io.LimitReader(pResp.Body, maxUpstreamImageBytes))
 		pResp.Body.Close()
@@ -779,7 +549,7 @@ func generateAsyncWorker(ctx context.Context, cfg aiConfig, in aiGenerateInput) 
 			return aiGenerateOutput{}, fmt.Errorf("轮询外部节点异常 HTTP %d（未扣费）", pResp.StatusCode)
 		}
 		if strings.HasPrefix(strings.ToLower(pResp.Header.Get("Content-Type")), "image/") {
-			decoded, _, err := image.Decode(bytes.NewReader(pBytes))
+			decoded, err := decodeSupportedImage(pBytes)
 			if err != nil {
 				return aiGenerateOutput{}, errors.New("无法解析轮询返回的图像（未扣费）")
 			}
@@ -792,14 +562,84 @@ func generateAsyncWorker(ctx context.Context, cfg aiConfig, in aiGenerateInput) 
 	}
 }
 
+var (
+	reThinkBlock     = regexp.MustCompile(`(?is)<think\b[^>]*>.*?</think>`)
+	reReasoningBlock = regexp.MustCompile(`(?is)<reasoning\b[^>]*>.*?</reasoning>`)
+	reFenceBlock     = regexp.MustCompile("(?s)```(?:json|JSON)?\\s*\\n?(.*?)```")
+)
+
 func extractJSONObject(raw string) string {
 	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	s = reThinkBlock.ReplaceAllString(s, "")
+	s = reReasoningBlock.ReplaceAllString(s, "")
+	s = strings.TrimSpace(s)
+
+	for _, m := range reFenceBlock.FindAllStringSubmatch(s, -1) {
+		if len(m) >= 2 {
+			if obj := extractBalancedJSONObject(m[1]); obj != "" && json.Valid([]byte(obj)) {
+				return obj
+			}
+		}
+	}
+	if obj := extractBalancedJSONObject(s); obj != "" && json.Valid([]byte(obj)) {
+		return obj
+	}
 	start := strings.IndexByte(s, '{')
 	end := strings.LastIndexByte(s, '}')
 	if start < 0 || end <= start {
 		return ""
 	}
 	return s[start : end+1]
+}
+
+func extractBalancedJSONObject(s string) string {
+	for i := 0; i < len(s); i++ {
+		if s[i] != '{' {
+			continue
+		}
+		depth := 0
+		inStr := false
+		escaped := false
+		for j := i; j < len(s); j++ {
+			ch := s[j]
+			if inStr {
+				if escaped {
+					escaped = false
+					continue
+				}
+				if ch == '\\' {
+					escaped = true
+					continue
+				}
+				if ch == '"' {
+					inStr = false
+				}
+				continue
+			}
+			switch ch {
+			case '"':
+				inStr = true
+			case '{':
+				depth++
+			case '}':
+				depth--
+				if depth == 0 {
+					candidate := strings.TrimSpace(s[i : j+1])
+					if json.Valid([]byte(candidate)) {
+						return candidate
+					}
+					break
+				}
+			}
+			if depth == 0 && j > i {
+				break
+			}
+		}
+	}
+	return ""
 }
 
 func stripDataURLPrefix(s string) string {

@@ -62,10 +62,36 @@
         ]
       },
       {
+        "key": "llm_api_format",
+        "label": "文本模型接口协议",
+        "type": "text",
+        "default": "auto",
+        "description": "按 API 路径自动识别或强制指定协议格式",
+        "options": [
+          { "value": "auto", "label": "自动识别协议" },
+          { "value": "openai_chat", "label": "OpenAI Chat Completions (/chat/completions)" },
+          { "value": "openai_responses", "label": "OpenAI Responses (/responses)" },
+          { "value": "anthropic", "label": "Anthropic Messages (/messages)" },
+          { "value": "gemini", "label": "Google Gemini (:generateContent)" }
+        ]
+      },
+      {
+        "key": "llm_response_mode",
+        "label": "文本模型响应方式",
+        "type": "text",
+        "default": "auto",
+        "description": "兼容非流式 JSON 与 SSE 流式响应，自动模式在部分代理要求 stream=true 时自动回退流式",
+        "options": [
+          { "value": "auto", "label": "自动适配（优先 JSON，必要时回退流式）" },
+          { "value": "sync", "label": "标准非流式 JSON" },
+          { "value": "stream", "label": "强制 SSE 流式读取" }
+        ]
+      },
+      {
         "key": "image_api_url",
         "label": "图像模型 API 地址",
         "type": "text",
-        "description": "OpenAI Images 兼容接口地址，可选"
+        "description": "OpenAI Images / Chat / Responses / Gemini 兼容接口地址，可选"
       },
       {
         "key": "image_api_key",
@@ -88,6 +114,34 @@
         "options": [
           { "value": "ortho_b2", "label": "正交前后双视图投影 + 36 色量化 (B2-v2，推荐)" },
           { "value": "direct_uv", "label": "直接生成 64×64 UV 展开图 (仅兼容微调模型)" }
+        ]
+      },
+      {
+        "key": "image_api_format",
+        "label": "图像模型接口协议",
+        "type": "text",
+        "default": "auto",
+        "description": "兼容标准 Images、Responses、Chat 多模态出图以及 Gemini/Imagen",
+        "options": [
+          { "value": "auto", "label": "自动识别协议" },
+          { "value": "openai_images", "label": "OpenAI Images (/images/generations & /edits)" },
+          { "value": "openai_responses", "label": "OpenAI Responses Image Tool (/responses)" },
+          { "value": "openai_chat_image", "label": "OpenAI Chat 多模态生图 (/chat/completions)" },
+          { "value": "gemini", "label": "Google Gemini / Imagen 原生接口" }
+        ]
+      },
+      {
+        "key": "image_response_mode",
+        "label": "图像模型响应方式",
+        "type": "text",
+        "default": "auto",
+        "description": "支持 Base64 JSON、图片 URL、直出二进制图片及 SSE 流式返回",
+        "options": [
+          { "value": "auto", "label": "自动适配（兼容 Base64 / URL / 二进制 / 流式）" },
+          { "value": "sync", "label": "标准非流式响应" },
+          { "value": "b64_json", "label": "优先请求 b64_json" },
+          { "value": "url", "label": "优先请求图片 URL" },
+          { "value": "stream", "label": "SSE 流式解析" }
         ]
       },
       {
@@ -149,6 +203,27 @@
         "type": "number",
         "default": 90,
         "description": "有效范围 15 至 240 秒，留空或 0 时使用默认 90 秒"
+      },
+      {
+        "key": "allow_byok",
+        "label": "允许用户自带 API Key (BYOK)",
+        "type": "boolean",
+        "default": false,
+        "description": "开启后用户可在工作台临时填入自己的文本或图像模型接口与密钥；密钥仅在内存用于当次请求，不写入数据库或日志，且仅允许公网 HTTPS 地址"
+      },
+      {
+        "key": "byok_skip_points",
+        "label": "BYOK 模式免扣站点积分",
+        "type": "boolean",
+        "default": true,
+        "description": "用户使用自带 API Key 生成皮肤时不消耗站点积分余额"
+      },
+      {
+        "key": "byok_skip_daily_limit",
+        "label": "BYOK 模式不计入每日次数限制",
+        "type": "boolean",
+        "default": false,
+        "description": "开启后用户使用自带 API Key 不受站内每日生成次数限制（仍受提交冷却限制）"
       }
     ]
   },
@@ -156,6 +231,7 @@
   "routes": [
     { "method": "GET", "path": "/config", "access": "user" },
     { "method": "POST", "path": "/generate", "access": "user" },
+    { "method": "POST", "path": "/byok/test", "access": "user" },
     { "method": "GET", "path": "/jobs", "access": "user" },
     { "method": "GET", "path": "/history", "access": "user" },
     { "method": "POST", "path": "/history/delete", "access": "user" },

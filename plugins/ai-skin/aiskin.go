@@ -51,10 +51,14 @@ type aiConfig struct {
 	LLMApiKey          string
 	LLMModel           string
 	LLMRenderMode      string
+	LLMAPIFormat       string
+	LLMResponseMode    string
 	ImageApiURL        string
 	ImageApiKey        string
 	ImageModel         string
 	ImageAPIMode       string
+	ImageAPIFormat     string
+	ImageResponseMode  string
 	WorkerURL          string
 	WorkerSecret       string
 	AllowPrivateWorker bool
@@ -64,6 +68,21 @@ type aiConfig struct {
 	CooldownSeconds    int
 	AllowPublicSave    bool
 	Timeout            time.Duration
+	AllowBYOK          bool
+	BYOKSkipPoints     bool
+	BYOKSkipDailyLimit bool
+	BYOKActive         bool
+}
+
+type aiBYOKInput struct {
+	Enabled      bool   `json:"enabled"`
+	APIURL       string `json:"apiUrl"`
+	APIKey       string `json:"apiKey"`
+	Model        string `json:"model"`
+	APIFormat    string `json:"apiFormat"`
+	ResponseMode string `json:"responseMode"`
+	RenderMode   string `json:"renderMode"`
+	ImageMode    string `json:"imageMode"`
 }
 
 type engineAvailability struct {
@@ -109,6 +128,7 @@ type aiJob struct {
 	CreatedAt          time.Time      `json:"-"`
 	UpdatedAt          time.Time      `json:"-"`
 	DurationMs         int64          `json:"durationMs,omitempty"`
+	BYOKUsed           bool           `json:"byok,omitempty"`
 	NeedsFlush         bool           `json:"-"`
 	Counted            bool           `json:"-"`
 	DryRun             bool           `json:"-"`
@@ -149,6 +169,7 @@ type jobManager struct {
 	jobs           map[string]*aiJob
 	activeByUser   map[int64]string
 	lastSubmit     map[int64]time.Time
+	lastBYOKTest   map[int64]time.Time
 	dailyUsage     map[string]map[int64]int
 	historyIndex   map[int64][]string
 	historyItems   map[string]*aiHistoryItem
@@ -166,6 +187,7 @@ func newJobManager() *jobManager {
 		jobs:           map[string]*aiJob{},
 		activeByUser:   map[int64]string{},
 		lastSubmit:     map[int64]time.Time{},
+		lastBYOKTest:   map[int64]time.Time{},
 		dailyUsage:     map[string]map[int64]int{},
 		historyIndex:   map[int64][]string{},
 		historyItems:   map[string]*aiHistoryItem{},
@@ -191,6 +213,8 @@ func handleRequest(ctx context.Context, req sdk.RuntimeRequest) (any, error) {
 		return routeGetConfig(ctx, cfg, req), nil
 	case req.Method == http.MethodPost && req.Path == "/generate":
 		return routePostGenerate(ctx, cfg, req), nil
+	case req.Method == http.MethodPost && req.Path == "/byok/test":
+		return routePostBYOKTest(ctx, cfg, req), nil
 	case req.Method == http.MethodGet && req.Path == "/jobs":
 		return routeGetJob(req), nil
 	case req.Method == http.MethodGet && req.Path == "/history":
@@ -221,9 +245,14 @@ func handleRequest(ctx context.Context, req sdk.RuntimeRequest) (any, error) {
 
 func parseAIConfig(settings map[string]any) aiConfig {
 	cfg := aiConfig{
-		DailyLimit:      5,
-		CooldownSeconds: 15,
-		Timeout:         90 * time.Second,
+		DailyLimit:        5,
+		CooldownSeconds:   15,
+		Timeout:           90 * time.Second,
+		LLMAPIFormat:      llmFormatAuto,
+		LLMResponseMode:   llmRespAuto,
+		ImageAPIFormat:    imageFormatAuto,
+		ImageResponseMode: imageRespAuto,
+		BYOKSkipPoints:    true,
 	}
 	if settings == nil {
 		return cfg
@@ -242,6 +271,8 @@ func parseAIConfig(settings map[string]any) aiConfig {
 	if cfg.LLMRenderMode != "recipe" {
 		cfg.LLMRenderMode = "pixel_grid"
 	}
+	cfg.LLMAPIFormat = normalizeLLMFormat(str("llm_api_format"))
+	cfg.LLMResponseMode = normalizeLLMResponseMode(str("llm_response_mode"))
 	cfg.ImageApiURL = str("image_api_url")
 	cfg.ImageApiKey = str("image_api_key")
 	cfg.ImageModel = str("image_model")
@@ -249,6 +280,8 @@ func parseAIConfig(settings map[string]any) aiConfig {
 	if cfg.ImageAPIMode != "direct_uv" {
 		cfg.ImageAPIMode = "ortho_b2"
 	}
+	cfg.ImageAPIFormat = normalizeImageFormat(str("image_api_format"))
+	cfg.ImageResponseMode = normalizeImageResponseMode(str("image_response_mode"))
 	cfg.WorkerURL = str("worker_url")
 	cfg.WorkerSecret = str("worker_secret")
 	if v, ok := settings["allow_private_worker"].(bool); ok {
@@ -259,6 +292,15 @@ func parseAIConfig(settings map[string]any) aiConfig {
 	}
 	if v, ok := settings["allow_public_save"].(bool); ok {
 		cfg.AllowPublicSave = v
+	}
+	if v, ok := settings["allow_byok"].(bool); ok {
+		cfg.AllowBYOK = v
+	}
+	if v, ok := settings["byok_skip_points"].(bool); ok {
+		cfg.BYOKSkipPoints = v
+	}
+	if v, ok := settings["byok_skip_daily_limit"].(bool); ok {
+		cfg.BYOKSkipDailyLimit = v
 	}
 	if v, ok := settings["points_cost"].(float64); ok && v > 0 {
 		cfg.PointsCost = int64(v)
@@ -357,9 +399,64 @@ func routeGetConfig(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest) s
 			"cooldownSeconds": cfg.CooldownSeconds,
 			"allowPublicSave": cfg.AllowPublicSave,
 			"activeJobId":     activeJobID,
+			"byok": map[string]bool{
+				"enabled":        cfg.AllowBYOK,
+				"skipPoints":     cfg.BYOKSkipPoints,
+				"skipDailyLimit": cfg.BYOKSkipDailyLimit,
+			},
 		}),
 		Writes: writes,
 	}
+}
+
+func applyBYOKConfig(base aiConfig, chosen string, byok *aiBYOKInput) (aiConfig, int, string) {
+	if !base.AllowBYOK {
+		return aiConfig{}, 403, "管理员尚未开启自带 API Key (BYOK) 功能"
+	}
+	if chosen != engineStructuredLLM && chosen != engineImageAPI {
+		return aiConfig{}, 400, "自带 API Key 仅支持纯文本精绘或云端图像引擎"
+	}
+	if byok == nil {
+		return aiConfig{}, 400, "缺少 BYOK 配置参数"
+	}
+	apiURL := strings.TrimSpace(byok.APIURL)
+	apiKey := strings.TrimSpace(byok.APIKey)
+	if apiURL == "" || len(apiURL) > 2048 {
+		return aiConfig{}, 400, "请填写有效的 BYOK 接口地址"
+	}
+	if apiKey == "" || len(apiKey) > 4096 || strings.ContainsAny(apiKey, "\r\n") {
+		return aiConfig{}, 400, "请填写有效的 BYOK API Key"
+	}
+	if _, _, err := validateTargetURL(apiURL, false, true); err != nil {
+		return aiConfig{}, 400, err.Error()
+	}
+
+	execCfg := base
+	execCfg.BYOKActive = true
+	execCfg.AllowPrivateWorker = false
+	if execCfg.BYOKSkipPoints {
+		execCfg.PointsCost = 0
+	}
+	if chosen == engineStructuredLLM {
+		execCfg.LLMApiURL = apiURL
+		execCfg.LLMApiKey = apiKey
+		execCfg.LLMModel = strings.TrimSpace(byok.Model)
+		execCfg.LLMAPIFormat = normalizeLLMFormat(byok.APIFormat)
+		execCfg.LLMResponseMode = normalizeLLMResponseMode(byok.ResponseMode)
+		if rm := strings.ToLower(strings.TrimSpace(byok.RenderMode)); rm == "recipe" || rm == "pixel_grid" {
+			execCfg.LLMRenderMode = rm
+		}
+	} else {
+		execCfg.ImageApiURL = apiURL
+		execCfg.ImageApiKey = apiKey
+		execCfg.ImageModel = strings.TrimSpace(byok.Model)
+		execCfg.ImageAPIFormat = normalizeImageFormat(byok.APIFormat)
+		execCfg.ImageResponseMode = normalizeImageResponseMode(byok.ResponseMode)
+		if im := strings.ToLower(strings.TrimSpace(byok.ImageMode)); im == "direct_uv" || im == "ortho_b2" {
+			execCfg.ImageAPIMode = im
+		}
+	}
+	return execCfg, 0, ""
 }
 
 func routePostGenerate(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest) sdk.RuntimeResponse {
@@ -375,6 +472,7 @@ func routePostGenerate(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest
 		BasePixelSpec        *SkinPixelSpec `json:"basePixelSpec"`
 		BaseJobID            string         `json:"baseJobId"`
 		ReferenceImageBase64 string         `json:"referenceImageBase64"`
+		BYOK                 *aiBYOKInput   `json:"byok"`
 	}
 	if err := json.Unmarshal(req.Body, &body); err != nil {
 		return errResp(400, "请求参数无效")
@@ -393,15 +491,26 @@ func routePostGenerate(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest
 	if chosen == "" {
 		chosen = defaultEng
 	}
-	configured := false
-	for _, e := range engines {
-		if e.ID == chosen && e.Configured {
-			configured = true
-			break
+	usingBYOK := body.BYOK != nil && body.BYOK.Enabled
+	execCfg := cfg
+	if usingBYOK {
+		var status int
+		var errMsg string
+		execCfg, status, errMsg = applyBYOKConfig(cfg, chosen, body.BYOK)
+		if status != 0 {
+			return errResp(status, errMsg)
 		}
-	}
-	if !configured {
-		return errResp(503, "所选 AI 引擎尚未在后台配置或启用，请联系管理员配置 API 或开启演示模式")
+	} else {
+		configured := false
+		for _, e := range engines {
+			if e.ID == chosen && e.Configured {
+				configured = true
+				break
+			}
+		}
+		if !configured {
+			return errResp(503, "所选 AI 引擎尚未在后台配置或启用，请联系管理员配置 API 或开启演示模式")
+		}
 	}
 
 	var refImg []byte
@@ -444,7 +553,7 @@ func routePostGenerate(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest
 	}
 
 	// Pre-check points availability via Host API before claiming quota/lock.
-	if cfg.PointsCost > 0 {
+	if execCfg.PointsCost > 0 {
 		hc, err := hostclient.FromEnv()
 		if err != nil {
 			return errResp(503, "宿主服务暂不可用，请稍后重试")
@@ -461,14 +570,15 @@ func routePostGenerate(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest
 			return errResp(503, "无法校验账户积分余额")
 		}
 		score, err := strconv.ParseInt(strings.TrimSpace(summary.Score), 10, 64)
-		if err != nil || score < cfg.PointsCost {
-			return errResp(409, fmt.Sprintf("积分不足：生成需消耗 %d 积分，当前可用 %s 积分", cfg.PointsCost, summary.Score))
+		if err != nil || score < execCfg.PointsCost {
+			return errResp(409, fmt.Sprintf("积分不足：生成需消耗 %d 积分，当前可用 %s 积分", execCfg.PointsCost, summary.Score))
 		}
 	}
 
 	now := time.Now()
 	today := utcDateKey(now)
-	job, errMsg, status := manager.reserveJob(req.Principal.ID, req.Principal.Admin, chosen, skinModel, prompt, today, cfg.DailyLimit, cfg.CooldownSeconds, now)
+	skipDailyLimit := usingBYOK && execCfg.BYOKSkipDailyLimit
+	job, errMsg, status := manager.reserveJob(req.Principal.ID, req.Principal.Admin, chosen, skinModel, prompt, today, execCfg.DailyLimit, execCfg.CooldownSeconds, skipDailyLimit, usingBYOK, now)
 	if status != 0 {
 		return errResp(status, errMsg)
 	}
@@ -488,7 +598,7 @@ func routePostGenerate(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest
 		ReferenceImage: refImg,
 	}
 
-	go runGenerationWorker(jobID, cfg, in)
+	go runGenerationWorker(jobID, execCfg, in)
 
 	return sdk.RuntimeResponse{
 		Status: 202,
@@ -497,6 +607,7 @@ func routePostGenerate(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest
 			"status": jobStatus,
 			"engine": jobEngine,
 			"stage":  jobStage,
+			"byok":   usingBYOK,
 		}),
 	}
 }
@@ -529,14 +640,14 @@ func runGenerationWorker(jobID string, cfg aiConfig, in aiGenerateInput) {
 	}
 
 	if err != nil {
-		manager.failJob(jobID, err.Error(), time.Since(started))
+		manager.failJob(jobID, redactSecret(err.Error(), cfg.LLMApiKey, cfg.ImageApiKey, cfg.WorkerSecret), time.Since(started))
 		return
 	}
 
 	manager.updateStage(jobID, "running", "正在进行 Minecraft 64×64 UV 规范清洗与质检…")
 	cleaned, err := SanitizeAndValidateSkin(out.Image, in.Model == "slim")
 	if err != nil {
-		manager.failJob(jobID, err.Error(), time.Since(started))
+		manager.failJob(jobID, redactSecret(err.Error(), cfg.LLMApiKey, cfg.ImageApiKey, cfg.WorkerSecret), time.Since(started))
 		return
 	}
 
@@ -754,6 +865,127 @@ func routeAdminStatus(cfg aiConfig) sdk.RuntimeResponse {
 			"todayTotal":    todayTotal,
 			"stats":         stats,
 			"logs":          logs,
+			"byok": map[string]bool{
+				"enabled":        cfg.AllowBYOK,
+				"skipPoints":     cfg.BYOKSkipPoints,
+				"skipDailyLimit": cfg.BYOKSkipDailyLimit,
+			},
+		}),
+	}
+}
+
+func routePostBYOKTest(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest) sdk.RuntimeResponse {
+	if req.Principal.ID < 1 {
+		return errResp(401, "请先登录后测试自带 API Key")
+	}
+	if !cfg.AllowBYOK {
+		return errResp(403, "管理员尚未开启自带 API Key (BYOK) 功能")
+	}
+	var body struct {
+		Engine       string       `json:"engine"`
+		Prompt       string       `json:"prompt"`
+		Model        string       `json:"model"`
+		APIURL       string       `json:"apiUrl"`
+		APIKey       string       `json:"apiKey"`
+		APIFormat    string       `json:"apiFormat"`
+		ResponseMode string       `json:"responseMode"`
+		RenderMode   string       `json:"renderMode"`
+		ImageMode    string       `json:"imageMode"`
+		BYOK         *aiBYOKInput `json:"byok"`
+	}
+	if err := json.Unmarshal(req.Body, &body); err != nil {
+		return errResp(400, "请求参数无效")
+	}
+	byokCfg := aiBYOKInput{
+		Enabled:      true,
+		APIURL:       body.APIURL,
+		APIKey:       body.APIKey,
+		Model:        body.Model,
+		APIFormat:    body.APIFormat,
+		ResponseMode: body.ResponseMode,
+		RenderMode:   body.RenderMode,
+		ImageMode:    body.ImageMode,
+	}
+	if body.BYOK != nil {
+		byokCfg = *body.BYOK
+		byokCfg.Enabled = true
+	}
+	target := strings.ToLower(strings.TrimSpace(body.Engine))
+	if target == "" {
+		target = engineStructuredLLM
+	}
+	execCfg, status, errMsg := applyBYOKConfig(cfg, target, &byokCfg)
+	if status != 0 {
+		return errResp(status, errMsg)
+	}
+	if cdErr, cdStatus := manager.reserveBYOKTest(req.Principal.ID, req.Principal.Admin, min(cfg.CooldownSeconds, 10), time.Now()); cdStatus != 0 {
+		return errResp(cdStatus, cdErr)
+	}
+
+	started := time.Now()
+	probeCtx, cancel := context.WithTimeout(ctx, min(execCfg.Timeout, 25*time.Second))
+	defer cancel()
+
+	if target == engineStructuredLLM {
+		if err := probeLLMConnection(probeCtx, execCfg); err != nil {
+			return sdk.RuntimeResponse{
+				Status: 200,
+				Body: mustJSON(map[string]any{
+					"ok":         false,
+					"engine":     target,
+					"durationMs": time.Since(started).Milliseconds(),
+					"error":      redactSecret(err.Error(), execCfg.LLMApiKey),
+				}),
+			}
+		}
+		return sdk.RuntimeResponse{
+			Status: 200,
+			Body: mustJSON(map[string]any{
+				"ok":         true,
+				"engine":     target,
+				"durationMs": time.Since(started).Milliseconds(),
+				"summary":    "文本模型接口连通，JSON 响应解析正常",
+			}),
+		}
+	}
+
+	prompt := strings.TrimSpace(body.Prompt)
+	if prompt == "" {
+		prompt = "蓝发少年穿着白色科技卫衣"
+	}
+	out, err := generateImageAPI(probeCtx, execCfg, aiGenerateInput{Prompt: prompt, Model: "default"})
+	if err != nil {
+		return sdk.RuntimeResponse{
+			Status: 200,
+			Body: mustJSON(map[string]any{
+				"ok":         false,
+				"engine":     target,
+				"durationMs": time.Since(started).Milliseconds(),
+				"error":      redactSecret(err.Error(), execCfg.ImageApiKey),
+			}),
+		}
+	}
+	cleaned, err := SanitizeAndValidateSkin(out.Image, false)
+	if err != nil {
+		return sdk.RuntimeResponse{
+			Status: 200,
+			Body: mustJSON(map[string]any{
+				"ok":         false,
+				"engine":     target,
+				"durationMs": time.Since(started).Milliseconds(),
+				"error":      redactSecret(err.Error(), execCfg.LLMApiKey, execCfg.ImageApiKey, cfg.LLMApiKey, cfg.ImageApiKey, cfg.WorkerSecret),
+			}),
+		}
+	}
+	frontBytes, _ := skinpng.EncodePNG(skinpng.RenderBodyFront(cleaned, 6, false, true))
+	return sdk.RuntimeResponse{
+		Status: 200,
+		Body: mustJSON(map[string]any{
+			"ok":                 true,
+			"engine":             target,
+			"durationMs":         time.Since(started).Milliseconds(),
+			"summary":            "图像接口连通，返回图像解码与 UV 校验正常",
+			"frontPreviewBase64": base64.StdEncoding.EncodeToString(frontBytes),
 		}),
 	}
 }
@@ -846,7 +1078,7 @@ func routeAdminTest(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest) s
 				"ok":         false,
 				"engine":     target,
 				"durationMs": time.Since(started).Milliseconds(),
-				"error":      err.Error(),
+				"error":      redactSecret(err.Error(), cfg.LLMApiKey, cfg.ImageApiKey, cfg.WorkerSecret),
 			}),
 		}
 	}
@@ -858,7 +1090,7 @@ func routeAdminTest(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest) s
 				"ok":         false,
 				"engine":     target,
 				"durationMs": time.Since(started).Milliseconds(),
-				"error":      err.Error(),
+				"error":      redactSecret(err.Error(), cfg.LLMApiKey, cfg.ImageApiKey, cfg.WorkerSecret),
 			}),
 		}
 	}
@@ -1016,7 +1248,22 @@ func (m *jobManager) userActiveJob(uid int64) string {
 	return ""
 }
 
-func (m *jobManager) reserveJob(uid int64, isAdmin bool, engine, model, prompt, today string, dailyLimit, cooldownSec int, now time.Time) (*aiJob, string, int) {
+func (m *jobManager) reserveBYOKTest(uid int64, isAdmin bool, cooldownSec int, now time.Time) (string, int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !isAdmin && cooldownSec > 0 {
+		if last, ok := m.lastBYOKTest[uid]; ok {
+			rem := time.Duration(cooldownSec)*time.Second - now.Sub(last)
+			if rem > 0 {
+				return fmt.Sprintf("测试过于频繁，请在 %d 秒后再试", int(rem.Seconds())+1), 429
+			}
+		}
+	}
+	m.lastBYOKTest[uid] = now
+	return "", 0
+}
+
+func (m *jobManager) reserveJob(uid int64, isAdmin bool, engine, model, prompt, today string, dailyLimit, cooldownSec int, skipDailyLimit, byokUsed bool, now time.Time) (*aiJob, string, int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1039,7 +1286,7 @@ func (m *jobManager) reserveJob(uid int64, isAdmin bool, engine, model, prompt, 
 		}
 	}
 
-	if !isAdmin {
+	if !isAdmin && !skipDailyLimit {
 		if dailyLimit == 0 {
 			return nil, "管理员已暂关闭普通用户的 AI 生成限额", 403
 		}
@@ -1060,15 +1307,18 @@ func (m *jobManager) reserveJob(uid int64, isAdmin bool, engine, model, prompt, 
 		DateKey:   today,
 		CreatedAt: now,
 		UpdatedAt: now,
-		Counted:   true,
+		BYOKUsed:  byokUsed,
+		Counted:   !skipDailyLimit,
 	}
 	m.jobs[jobID] = job
 	m.activeByUser[uid] = jobID
 	m.lastSubmit[uid] = now
-	if m.dailyUsage[today] == nil {
-		m.dailyUsage[today] = map[int64]int{}
+	if !skipDailyLimit {
+		if m.dailyUsage[today] == nil {
+			m.dailyUsage[today] = map[int64]int{}
+		}
+		m.dailyUsage[today][uid]++
 	}
-	m.dailyUsage[today][uid]++
 	return job, "", 0
 }
 
@@ -1160,10 +1410,14 @@ func (m *jobManager) failJob(jobID, errMsg string, dur time.Duration) {
 		m.stats.TotalFailed++
 		m.dirty = true
 	}
+	engLabel := j.Engine
+	if j.BYOKUsed {
+		engLabel += " (byok)"
+	}
 	m.appendLogLocked(aiAuditEntry{
 		Time:       now.UTC().Format(time.RFC3339),
 		UserID:     j.UserID,
-		Engine:     j.Engine,
+		Engine:     engLabel,
 		Status:     "failed",
 		DurationMs: j.DurationMs,
 		Detail:     truncateRunes(errMsg, 80),
@@ -1201,10 +1455,14 @@ func (m *jobManager) succeedJob(jobID string, res aiJobSuccess, dur time.Duratio
 		m.stats.TotalGenerated++
 		m.dirty = true
 	}
+	engLabel := j.Engine
+	if j.BYOKUsed {
+		engLabel += " (byok)"
+	}
 	m.appendLogLocked(aiAuditEntry{
 		Time:       now.UTC().Format(time.RFC3339),
 		UserID:     j.UserID,
-		Engine:     j.Engine,
+		Engine:     engLabel,
 		Status:     "succeeded",
 		DurationMs: j.DurationMs,
 		Detail:     truncateRunes(res.Summary, 80),

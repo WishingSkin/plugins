@@ -228,7 +228,8 @@
       makeStat('今日已生成', d.todayTotal || 0),
       makeStat('累计成功', (d.stats && d.stats.totalGenerated) || 0),
       makeStat('累计失败', (d.stats && d.stats.totalFailed) || 0),
-      makeStat('保存入库次数', (d.stats && d.stats.totalSaved) || 0)
+      makeStat('保存入库次数', (d.stats && d.stats.totalSaved) || 0),
+      makeStat('BYOK 自带密钥', d.byok && d.byok.enabled ? '已启用' : '已关闭')
     );
 
     const engEl = document.getElementById('engines');

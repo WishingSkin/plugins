@@ -83,6 +83,11 @@
   .btn-like:hover { border-color: var(--accent); color: var(--accent); }
   .ref-preview { display: flex; align-items: center; gap: 10px; }
   .ref-thumb { width: 40px; height: 40px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); }
+  .byok-box { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-ctl); background: var(--subtle); }
+  .byok-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .byok-fields { display: grid; gap: 10px; }
+  .byok-key-row { display: flex; gap: 6px; align-items: center; }
+  .byok-key-row input { flex: 1; min-width: 0; }
   .engine-tip { margin: 0; padding: 8px 10px; border-radius: var(--radius-ctl); background: var(--subtle); border: 1px solid var(--border); font-size: 12px; color: var(--muted); }
   .preview-wrap { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items: start; }
   @media (max-width: 720px) { .preview-wrap { grid-template-columns: 1fr; } }
@@ -171,6 +176,46 @@
       </label>
     </div>
     <p id="engine-tip" class="engine-tip" hidden></p>
+
+    <div id="byok-box" class="byok-box" hidden>
+      <div class="byok-head">
+        <label class="check"><input id="byok-enabled" type="checkbox" /> 使用自带 API Key (BYOK)</label>
+        <span id="byok-policy-hint" class="sub"></span>
+      </div>
+      <div id="byok-fields" class="byok-fields" hidden>
+        <p class="sub">密钥仅保存在当前页面内存中，刷新或关闭页面即清除，不会上传保存；仅支持公网 HTTPS 接口。</p>
+        <div class="grid-2">
+          <label>快捷预设
+            <select id="byok-preset"></select>
+          </label>
+          <label>接口协议格式
+            <select id="byok-format"></select>
+          </label>
+          <label>响应方式
+            <select id="byok-response-mode"></select>
+          </label>
+          <label id="byok-strategy-wrap">生成模式（可选）
+            <select id="byok-strategy"></select>
+          </label>
+        </div>
+        <div class="grid-2">
+          <label>API 地址（HTTPS）
+            <input id="byok-url" type="url" maxlength="2048" placeholder="https://api.openai.com/v1/chat/completions" />
+          </label>
+          <label>模型名称
+            <input id="byok-model" type="text" maxlength="160" placeholder="gpt-4o-mini" />
+          </label>
+        </div>
+        <label>API Key（不会持久化）
+          <div class="byok-key-row">
+            <input id="byok-key" type="password" maxlength="4096" autocomplete="off" spellcheck="false" placeholder="sk-..." />
+            <button id="byok-toggle-key" type="button">显示</button>
+            <button id="byok-test-btn" type="button">测试接口连通性</button>
+          </div>
+        </label>
+        <p id="byok-test-msg" class="msg"></p>
+      </div>
+    </div>
 
     <div class="row">
       <button id="gen-btn" class="primary" type="button">生成皮肤</button>
@@ -331,10 +376,10 @@
     }
   });
 
-  function callPlugin(method, path, body, query) {
+  function callPlugin(method, path, body, query, timeoutMs = 15000) {
     const id = 'ais-' + (++seq);
     return new Promise((resolve, reject) => {
-      const t = setTimeout(() => { reqMap.delete(id); reject(new Error('请求超时')); }, 15000);
+      const t = setTimeout(() => { reqMap.delete(id); reject(new Error('请求超时')); }, timeoutMs);
       reqMap.set(id, { resolve, reject, t });
       window.parent.postMessage({ type: 'wishingskin:request', id, method, path, query, body }, '*');
     });
@@ -392,6 +437,181 @@
       clearBtn.hidden = true;
     }
     requestAnimationFrame(postResize);
+  }
+
+  const byokDrafts = {
+    structured_llm: { preset: 'custom', apiFormat: 'auto', responseMode: 'auto', strategy: '', apiUrl: '', model: '', apiKey: '' },
+    image_api: { preset: 'custom', apiFormat: 'auto', responseMode: 'auto', strategy: '', apiUrl: '', model: '', apiKey: '' }
+  };
+  let byokCurrentEngine = 'structured_llm';
+
+  const byokPresetsByEngine = {
+    structured_llm: [
+      { id: 'custom', label: '自定义 / OpenAI Chat 兼容', format: 'auto', resp: 'auto', url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini' },
+      { id: 'openai_responses', label: 'OpenAI Responses API', format: 'openai_responses', resp: 'auto', url: 'https://api.openai.com/v1/responses', model: 'gpt-4o-mini' },
+      { id: 'anthropic', label: 'Anthropic Claude Messages', format: 'anthropic', resp: 'auto', url: 'https://api.anthropic.com/v1/messages', model: 'claude-sonnet-4-20250514' },
+      { id: 'gemini', label: 'Google Gemini 原生', format: 'gemini', resp: 'auto', url: 'https://generativelanguage.googleapis.com', model: 'gemini-2.5-flash' },
+      { id: 'deepseek', label: 'DeepSeek', format: 'openai_chat', resp: 'auto', url: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+      { id: 'openrouter', label: 'OpenRouter', format: 'openai_chat', resp: 'auto', url: 'https://openrouter.ai/api/v1/chat/completions', model: 'openai/gpt-4o-mini' }
+    ],
+    image_api: [
+      { id: 'custom', label: '自定义 / OpenAI Images 兼容', format: 'auto', resp: 'auto', url: 'https://api.openai.com/v1/images/generations', model: 'gpt-image-1' },
+      { id: 'openai_responses', label: 'OpenAI Responses 生图工具', format: 'openai_responses', resp: 'auto', url: 'https://api.openai.com/v1/responses', model: 'gpt-image-1' },
+      { id: 'openrouter_chat', label: 'OpenRouter / Chat 多模态生图', format: 'openai_chat_image', resp: 'auto', url: 'https://openrouter.ai/api/v1/chat/completions', model: 'google/gemini-2.5-flash-image' },
+      { id: 'gemini', label: 'Google Gemini 原生生图', format: 'gemini', resp: 'auto', url: 'https://generativelanguage.googleapis.com', model: 'gemini-2.5-flash-image' }
+    ]
+  };
+
+  const byokFormatOptions = {
+    structured_llm: [
+      { value: 'auto', label: '自动识别协议' },
+      { value: 'openai_chat', label: 'OpenAI Chat (/chat/completions)' },
+      { value: 'openai_responses', label: 'OpenAI Responses (/responses)' },
+      { value: 'anthropic', label: 'Anthropic Messages (/messages)' },
+      { value: 'gemini', label: 'Google Gemini (:generateContent)' }
+    ],
+    image_api: [
+      { value: 'auto', label: '自动识别协议' },
+      { value: 'openai_images', label: 'OpenAI Images (/images/generations & /edits)' },
+      { value: 'openai_responses', label: 'OpenAI Responses Image Tool (/responses)' },
+      { value: 'openai_chat_image', label: 'OpenAI Chat 多模态生图 (/chat/completions)' },
+      { value: 'gemini', label: 'Google Gemini / Imagen 原生' }
+    ]
+  };
+
+  const byokResponseOptions = {
+    structured_llm: [
+      { value: 'auto', label: '自动适配（JSON / 流式回退）' },
+      { value: 'sync', label: '标准非流式 JSON' },
+      { value: 'stream', label: 'SSE 流式响应' }
+    ],
+    image_api: [
+      { value: 'auto', label: '自动适配（Base64 / URL / 二进制 / 流式）' },
+      { value: 'sync', label: '标准非流式响应' },
+      { value: 'b64_json', label: '优先请求 b64_json' },
+      { value: 'url', label: '优先请求图片 URL' },
+      { value: 'stream', label: 'SSE 流式响应' }
+    ]
+  };
+
+  const byokStrategyOptions = {
+    structured_llm: [
+      { value: '', label: '跟随站点默认策略' },
+      { value: 'pixel_grid', label: 'D2-Strict 分面像素直绘' },
+      { value: 'recipe', label: '结构配方模板合成' }
+    ],
+    image_api: [
+      { value: '', label: '跟随站点默认模式' },
+      { value: 'ortho_b2', label: 'B2-v2 正交双视图投影' },
+      { value: 'direct_uv', label: '直接生成 64×64 UV 展开图' }
+    ]
+  };
+
+  function isBYOKSupportedEngine(id) {
+    return id === 'structured_llm' || id === 'image_api';
+  }
+
+  function saveCurrentBYOKDraft() {
+    if (!isBYOKSupportedEngine(byokCurrentEngine)) return;
+    byokDrafts[byokCurrentEngine] = {
+      preset: document.getElementById('byok-preset').value || 'custom',
+      apiFormat: document.getElementById('byok-format').value || 'auto',
+      responseMode: document.getElementById('byok-response-mode').value || 'auto',
+      strategy: document.getElementById('byok-strategy').value || '',
+      apiUrl: document.getElementById('byok-url').value.trim(),
+      model: document.getElementById('byok-model').value.trim(),
+      apiKey: document.getElementById('byok-key').value
+    };
+  }
+
+  function renderBYOKControlsForEngine() {
+    const enabled = !!(configState && configState.byok && configState.byok.enabled && document.getElementById('byok-enabled').checked);
+    document.getElementById('byok-fields').hidden = !enabled;
+    const eng = document.getElementById('engine').value;
+    if (!enabled || !isBYOKSupportedEngine(eng)) {
+      requestAnimationFrame(postResize);
+      return;
+    }
+    byokCurrentEngine = eng;
+    const draft = byokDrafts[eng];
+
+    const fillSelect = (id, items, val) => {
+      const sel = document.getElementById(id);
+      sel.innerHTML = '';
+      for (const item of items) {
+        const opt = document.createElement('option');
+        opt.value = item.value ?? item.id;
+        opt.textContent = item.label;
+        sel.appendChild(opt);
+      }
+      if ([...sel.options].some(o => o.value === val)) sel.value = val;
+    };
+
+    fillSelect('byok-preset', byokPresetsByEngine[eng], draft.preset);
+    fillSelect('byok-format', byokFormatOptions[eng], draft.apiFormat);
+    fillSelect('byok-response-mode', byokResponseOptions[eng], draft.responseMode);
+    fillSelect('byok-strategy', byokStrategyOptions[eng], draft.strategy);
+
+    const defPreset = byokPresetsByEngine[eng][0];
+    document.getElementById('byok-url').placeholder = defPreset.url;
+    document.getElementById('byok-model').placeholder = defPreset.model;
+    document.getElementById('byok-url').value = draft.apiUrl;
+    document.getElementById('byok-model').value = draft.model;
+    document.getElementById('byok-key').value = draft.apiKey;
+    document.getElementById('byok-test-msg').textContent = '';
+    document.getElementById('byok-test-msg').className = 'msg';
+    requestAnimationFrame(postResize);
+  }
+
+  function syncEngineOptions() {
+    if (!configState) return;
+    const byokOn = !!(configState.byok && configState.byok.enabled && document.getElementById('byok-enabled').checked);
+    const engSel = document.getElementById('engine');
+    const prev = engSel.value;
+    engSel.innerHTML = '';
+    for (const eng of configState.engines || []) {
+      const allowed = byokOn ? isBYOKSupportedEngine(eng.id) : eng.configured;
+      if (!allowed) continue;
+      const opt = document.createElement('option');
+      opt.value = eng.id;
+      opt.textContent = eng.label + (byokOn && !eng.configured ? '（BYOK）' : '');
+      engSel.appendChild(opt);
+    }
+    if (engSel.options.length === 0) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = '管理员尚未启用任何生成引擎';
+      engSel.appendChild(opt);
+      document.getElementById('gen-btn').disabled = true;
+    } else {
+      if (prev && [...engSel.options].some(o => o.value === prev)) {
+        engSel.value = prev;
+      } else if (configState.defaultEngine && [...engSel.options].some(o => o.value === configState.defaultEngine)) {
+        engSel.value = configState.defaultEngine;
+      }
+      if (!pollTimer) document.getElementById('gen-btn').disabled = false;
+    }
+    updateEngineTip();
+    renderBYOKControlsForEngine();
+  }
+
+  function buildBYOKPayload(engineId) {
+    if (!(configState && configState.byok && configState.byok.enabled && document.getElementById('byok-enabled').checked)) {
+      return null;
+    }
+    saveCurrentBYOKDraft();
+    const d = byokDrafts[engineId] || {};
+    const out = {
+      enabled: true,
+      apiUrl: (d.apiUrl || '').trim(),
+      apiKey: (d.apiKey || '').trim(),
+      model: (d.model || '').trim(),
+      apiFormat: d.apiFormat || 'auto',
+      responseMode: d.responseMode || 'auto'
+    };
+    if (engineId === 'structured_llm' && d.strategy) out.renderMode = d.strategy;
+    if (engineId === 'image_api' && d.strategy) out.imageMode = d.strategy;
+    return out;
   }
 
   function updateEngineTip() {
@@ -484,28 +704,19 @@
     configState = cfgRes.body;
     renderQuotaBadges(configState);
 
-    const engSel = document.getElementById('engine');
-    engSel.innerHTML = '';
-    for (const eng of configState.engines || []) {
-      if (!eng.configured) continue;
-      const opt = document.createElement('option');
-      opt.value = eng.id;
-      opt.textContent = eng.label;
-      engSel.appendChild(opt);
-    }
-    if (engSel.options.length === 0) {
-      const opt = document.createElement('option');
-      opt.value = '';
-      opt.textContent = '管理员尚未启用任何生成引擎';
-      engSel.appendChild(opt);
-      document.getElementById('gen-btn').disabled = true;
+    const byokCfg = configState.byok || {};
+    const byokBox = document.getElementById('byok-box');
+    byokBox.hidden = !byokCfg.enabled;
+    if (byokCfg.enabled) {
+      const notes = [];
+      notes.push(byokCfg.skipPoints !== false ? '免扣站点积分' : '按站点规则计费');
+      notes.push(byokCfg.skipDailyLimit ? '不占每日次数' : '计入每日次数');
+      document.getElementById('byok-policy-hint').textContent = notes.join(' · ');
     } else {
-      if (configState.defaultEngine && [...engSel.options].some(o => o.value === configState.defaultEngine)) {
-        engSel.value = configState.defaultEngine;
-      }
-      if (!pollTimer) document.getElementById('gen-btn').disabled = false;
+      document.getElementById('byok-enabled').checked = false;
     }
-    updateEngineTip();
+
+    syncEngineOptions();
     document.getElementById('public-wrap').hidden = !configState.allowPublicSave;
 
     if (configState.activeJobId && !pollTimer) {
@@ -782,7 +993,68 @@
   });
 
   document.getElementById('clear-ref-btn').addEventListener('click', () => setReferenceImage('', ''));
-  document.getElementById('engine').addEventListener('change', updateEngineTip);
+  document.getElementById('engine').addEventListener('change', () => {
+    saveCurrentBYOKDraft();
+    updateEngineTip();
+    renderBYOKControlsForEngine();
+  });
+  document.getElementById('byok-enabled').addEventListener('change', () => {
+    saveCurrentBYOKDraft();
+    syncEngineOptions();
+  });
+  document.getElementById('byok-preset').addEventListener('change', (e) => {
+    const eng = document.getElementById('engine').value;
+    const preset = (byokPresetsByEngine[eng] || []).find(p => p.id === e.target.value);
+    if (!preset) return;
+    document.getElementById('byok-format').value = preset.format;
+    document.getElementById('byok-response-mode').value = preset.resp;
+    document.getElementById('byok-url').value = preset.url;
+    document.getElementById('byok-model').value = preset.model;
+    saveCurrentBYOKDraft();
+  });
+  document.getElementById('byok-toggle-key').addEventListener('click', (e) => {
+    const keyInput = document.getElementById('byok-key');
+    const show = keyInput.type === 'password';
+    keyInput.type = show ? 'text' : 'password';
+    e.target.textContent = show ? '隐藏' : '显示';
+  });
+  document.getElementById('byok-test-btn').addEventListener('click', async () => {
+    const eng = document.getElementById('engine').value;
+    const byok = buildBYOKPayload(eng);
+    const msgEl = document.getElementById('byok-test-msg');
+    if (!byok || !byok.apiUrl || !byok.apiKey) {
+      msgEl.className = 'msg err';
+      msgEl.textContent = '请先填写 HTTPS 接口地址和 API Key';
+      return;
+    }
+    const btn = document.getElementById('byok-test-btn');
+    btn.disabled = true;
+    btn.textContent = '测试中…';
+    msgEl.className = 'msg';
+    msgEl.textContent = '正在验证接口连通性与响应解析…';
+    try {
+      const res = await callPlugin('POST', '/byok/test', { engine: eng, byok }, undefined, 32000);
+      if (res.status !== 200) {
+        msgEl.className = 'msg err';
+        msgEl.textContent = (res.body && res.body.error) || '接口测试失败';
+        return;
+      }
+      if (res.body && res.body.ok) {
+        msgEl.className = 'msg ok';
+        msgEl.textContent = (res.body.summary || '测试通过') + '（' + (res.body.durationMs || 0) + ' ms）';
+      } else {
+        msgEl.className = 'msg err';
+        msgEl.textContent = (res.body && res.body.error) || '测试未通过';
+      }
+    } catch (err) {
+      msgEl.className = 'msg err';
+      msgEl.textContent = (err && err.message) || '测试请求超时或失败';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '测试接口连通性';
+      requestAnimationFrame(postResize);
+    }
+  });
 
   document.getElementById('presets').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-prompt]');
@@ -829,16 +1101,25 @@
     if (!prompt) { setStatus('请先输入角色外观描述', 'err'); return; }
     if (!engine) { setStatus('没有可用的 AI 生成引擎', 'err'); return; }
 
+    const payload = {
+      prompt,
+      engine,
+      model: document.getElementById('model').value,
+      style: document.getElementById('style').value
+    };
+    const byokPayload = buildBYOKPayload(engine);
+    if (byokPayload) {
+      if (!byokPayload.apiUrl || !byokPayload.apiKey) {
+        setStatus('已开启自带 API Key 模式，请先填写 HTTPS 接口地址与 API Key', 'err');
+        return;
+      }
+      payload.byok = byokPayload;
+    }
+
     setStatus('', '');
     startJobProgressUI('正在提交任务…');
 
     try {
-      const payload = {
-        prompt,
-        engine,
-        model: document.getElementById('model').value,
-        style: document.getElementById('style').value
-      };
       if (refineState && refineState.jobId) {
         payload.baseJobId = refineState.jobId;
         if (refineState.pixelSpec) payload.basePixelSpec = refineState.pixelSpec;

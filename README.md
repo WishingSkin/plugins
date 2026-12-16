@@ -43,7 +43,7 @@ https://wishingskin.github.io/plugins/catalog.json
 | [skin-tools](plugins/skin-tools/README.md) | `wishingskin.skin-tools` | `0.1.0` | 皮肤格式与调色工具（64×32 升级、Steve/Alex 手臂转换、HSL 调色与杂点清理） |
 | [render-card](plugins/render-card/README.md) | `wishingskin.render-card` | `0.1.0` | 角色渲染与玩家名片（公开头像、全身渲染图与可嵌入 README 的 SVG 名片） |
 | [server-sync](plugins/server-sync/README.md) | `wishingskin.server-sync` | `0.1.0` | 社群与游戏服务器联动（Discord / KOOK / 通用事件推送与服务端鉴权查询） |
-| [ai-skin](plugins/ai-skin/README.md) | `wishingskin.ai-skin` | `0.1.0-beta.1` | AI 皮肤工坊测试版（文本 D2-Strict 像素精绘、图像 B2-v2 投影与外部算力节点） |
+| [ai-skin](plugins/ai-skin/README.md) | `wishingskin.ai-skin` | `0.1.0-beta.1` | AI 皮肤工坊测试版（多协议 LLM/图像模型适配、BYOK 自带密钥、文本 D2-Strict 像素精绘与图像 B2-v2 投影） |
 
 ## 仓库结构
 

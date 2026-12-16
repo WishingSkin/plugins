@@ -14,14 +14,22 @@
 
 ## 生成引擎模式
 
-- **纯文本 AI 像素精绘 (`structured_llm`)**：支持 OpenAI Chat Completions 兼容接口，默认使用 `pixel_grid`（D2-Strict 分面像素网格直绘），并兼容旧版 `recipe` 结构模板。
-- **云端图像正交投影 (`image_api`)**：支持 OpenAI Images 兼容接口，默认采用 `ortho_b2`（生成正交前后双视图并执行 36 色量化投影），也支持针对专门微调 UV 模型的 `direct_uv`。
+- **纯文本 AI 像素精绘 (`structured_llm`)**：支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 与 Google Gemini 协议，以及非流式 JSON / SSE 流式 / NDJSON 响应自动适配；默认使用 `pixel_grid`（D2-Strict 分面像素网格直绘），并兼容旧版 `recipe` 结构模板，自动剥离推理模型的 `<think>`/`<reasoning>` 输出并抽取有效 JSON。
+- **云端图像正交投影 (`image_api`)**：支持 OpenAI Images (`/images/generations` & `/images/edits`)、OpenAI Responses (`image_generation` 工具)、OpenAI Chat 多模态出图以及 Google Gemini / Imagen (`:generateContent` & `:predict`) 协议；自动兼容 `b64_json`、图片 URL 下载、原始 `image/*` 二进制、SSE 流式帧与网关异步轮询；默认采用 `ortho_b2`（生成正交前后双视图并执行 36 色量化投影），也支持针对专门微调 UV 模型的 `direct_uv`。
 - **外部专用算力节点 (`async_worker`)**：对接自定义 HTTP 推理节点（支持同步 PNG 响应或异步任务轮询）。
 - **内置免密钥本地演示引擎 (`local_demo`)**：管理员开启 `allow_local_fallback` 后，可在无外部 API 时按关键词配色演示生成流程。
 
+## 用户自带 API Key (BYOK) 与多协议适配
+
+管理员开启 `allow_byok` 后，登录用户可在工作台「自带 API Key (BYOK)」面板中临时填写自己的文本模型（`structured_llm`）或图像模型（`image_api`）接口地址、模型名称与 API Key，并可通过 `POST /byok/test` 验证连通性及协议兼容性：
+
+- **免密存储边界**：BYOK 密钥仅存在于工作台 `sandbox="allow-scripts"` 页面的 JS 内存与单次请求载荷中，不写入 `localStorage`、宿主数据库或运行日志；上游错误提示中的密钥会自动替换为 `[REDACTED]`。
+- **SSRF 安全限制**：BYOK 强制使用 `strictPublicHTTPS` 模式，**仅允许公网 `https://` 地址**，始终拦截 `http://`、本机回环（`localhost` / `127.0.0.1` / `::1`）、局域网私网段、链路本地/元数据保留 IP 及 HTTP 重定向（不受 `allow_private_worker` 影响）。
+- **计费与限额策略**：可通过 `byok_skip_points`（默认 `true`，免扣站点积分）和 `byok_skip_daily_limit`（默认 `false`，不计入每日次数上限）单独控制 BYOK 配额；连续提交冷却时间（`cooldown_seconds`）仍对普通用户生效。任务记录会在引擎标识中标注 `(byok)`。
+
 ## 权限声明
 
-- `routes.user` / `routes.admin`：开放用户任务生成/保存与管理端状态测试接口
+- `routes.user` / `routes.admin`：开放用户任务生成/BYOK 连通性测试/保存与管理端状态测试接口
 - `frontend` / `user.frontend`：加载管理后台与用户端「AI 皮肤工坊」工作台
 - `database`：持久化生成历史与任务运行记录
 - `host.public.read` / `host.users.read`：校验用户信息与默认配额状态
@@ -32,8 +40,9 @@
 
 | 方法 | 路径 | 访问级别 | 说明 |
 | --- | --- | --- | --- |
-| `GET` | `/config` | `user` | 获取当前用户可用引擎、限额与冷却配置 |
-| `POST` | `/generate` | `user` | 提交 AI 皮肤生成请求 |
+| `GET` | `/config` | `user` | 获取当前用户可用引擎、限额、冷却及 BYOK 开关策略 |
+| `POST` | `/generate` | `user` | 提交 AI 皮肤生成请求（支持附带当次 `byok` 参数） |
+| `POST` | `/byok/test` | `user` | 测试用户 BYOK 接口连通性与 JSON/图像解析兼容性 |
 | `GET` | `/jobs` | `user` | 轮询进行中的异步生成任务状态 |
 | `GET` | `/history` | `user` | 读取用户最近生成记录 |
 | `POST` | `/history/delete` | `user` | 删除指定历史生成记录 |
@@ -47,23 +56,30 @@
 | 键名 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `default_engine` | `text` | `""` | 优先使用的引擎（`structured_llm` / `image_api` / `async_worker` / `local_demo`） |
-| `llm_api_url` | `text` | `""` | 文本模型 Chat API 地址（OpenAI 兼容接口） |
+| `llm_api_url` | `text` | `""` | 文本模型 API 地址（支持 Chat Completions / Responses / Messages / Gemini） |
 | `llm_api_key` | `secret` | — | 文本模型 API Key |
 | `llm_model` | `text` | `gpt-4o-mini` | 文本引擎所使用的模型标识 |
 | `llm_render_mode` | `text` | `pixel_grid` | 文本策略：`pixel_grid`（D2-Strict，推荐）或 `recipe`（旧版） |
-| `image_api_url` | `text` | `""` | 图像模型 API 地址（OpenAI Images 兼容接口，可选） |
+| `llm_api_format` | `text` | `auto` | 文本接口协议：`auto` / `openai_chat` / `openai_responses` / `anthropic` / `gemini` |
+| `llm_response_mode` | `text` | `auto` | 文本响应方式：`auto`（必要时自动回退流式）/ `sync` / `stream` |
+| `image_api_url` | `text` | `""` | 图像模型 API 地址（支持 Images / Responses / Chat / Gemini / Imagen） |
 | `image_api_key` | `secret` | — | 图像模型 API Key |
 | `image_model` | `text` | `gpt-image-1` | 图像引擎所使用的模型标识 |
 | `image_api_mode` | `text` | `ortho_b2` | 投影模式：`ortho_b2`（B2-v2 正交投影，推荐）或 `direct_uv` |
+| `image_api_format` | `text` | `auto` | 图像接口协议：`auto` / `openai_images` / `openai_responses` / `openai_chat_image` / `gemini` |
+| `image_response_mode` | `text` | `auto` | 图像响应方式：`auto` / `sync` / `b64_json` / `url` / `stream` |
 | `worker_url` | `text` | `""` | 外部自定义推理节点 URL |
 | `worker_secret` | `secret` | — | 外部推理节点 Bearer Token 鉴权密钥 |
-| `allow_private_worker` | `boolean` | `false` | 是否允许连接内网或局域网推理节点 IP |
+| `allow_private_worker` | `boolean` | `false` | 是否允许站内配置的引擎连接内网或局域网 IP（不影响 BYOK） |
 | `allow_local_fallback` | `boolean` | `false` | 是否启用内置免密钥本地演示引擎 |
 | `points_cost` | `number` | `0` | 每次生成消耗积分，生成成功且 UV 校验通过后扣费 |
 | `daily_limit` | `number` | `5` | 每名用户每日成功生成上限（0 表示仅管理员可用） |
 | `cooldown_seconds` | `number` | `15` | 同一用户连续两次提交的最小冷却秒数 |
 | `allow_public_save` | `boolean` | `false` | 是否允许用户将 AI 生成的皮肤直接设为公开 |
 | `timeout_seconds` | `number` | `90` | 单次 AI 任务超时秒数，有效范围 15 至 240 秒 |
+| `allow_byok` | `boolean` | `false` | 是否允许用户自带文本/图像 API Key (BYOK) |
+| `byok_skip_points` | `boolean` | `true` | 用户使用 BYOK 时是否免扣站点积分 |
+| `byok_skip_daily_limit` | `boolean` | `false` | 用户使用 BYOK 时是否不计入站内每日生成次数限制 |
 
 ## 独立开发与构建
 
