@@ -24,9 +24,9 @@
     {
       "id": "wishingskin.render-card",
       "name": "角色渲染与玩家名片",
-      "version": "0.1.0",
-      "url": "https://github.com/WishingSkin/plugins/releases/download/render-card-v0.1.0/wishingskin.render-card-0.1.0.zip",
-      "sha256": "0c4bf61cde7396108c992af5a59a6aec886a63d4682acebaeae4141f3b0f790d"
+      "version": "0.2.0",
+      "url": "https://github.com/WishingSkin/plugins/releases/download/render-card-v0.2.0/wishingskin.render-card-0.2.0.zip",
+      "sha256": "ea06c2e8a5740a1c9f4c8dbae76acdab4efae16dfaa1b6f23430d0f5e16f69e9"
     },
     {
       "id": "wishingskin.server-sync",
