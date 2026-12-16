@@ -8,6 +8,13 @@
       "sha256": "f380f13bace7069cb469fc77e9094a2275d61ed2ae22ec7b9c46dd79b62bf6fd"
     },
     {
+      "id": "wishingskin.cape-studio",
+      "name": "披风与鞘翅工坊",
+      "version": "0.1.0",
+      "url": "https://github.com/WishingSkin/plugins/releases/download/cape-studio-v0.1.0/wishingskin.cape-studio-0.1.0.zip",
+      "sha256": "0d32cae109a005fd38155ef2adb8f251717b0f2f512640c50d1e243890a8dc21"
+    },
+    {
       "id": "wishingskin.moderation",
       "name": "合规校验与内容审核",
       "version": "0.1.0",
