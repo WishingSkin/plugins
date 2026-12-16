@@ -3,7 +3,7 @@
     "id": "wishingskin.skin-editor",
     "name": "在线皮肤编辑器",
     "description": "提供带 UV 分区标注网格、对称绘制与实时预览的 64×64 Minecraft 皮肤与 64×32 披风工作台，支持框选 AI 局部重绘、色板聚类与动作预览。",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "settingsNamespace": "wishingskin.skin-editor",
     "migrationVersion": 0,
     "permissions": ["routes.user", "user.frontend"],

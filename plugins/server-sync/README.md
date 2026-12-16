@@ -3,7 +3,7 @@
 将 WishingSkin 站内的角色创建、改名、删除、材质上传以及正版绑定/解绑事件实时推送至 Discord、KOOK 或通用 Webhook，并为游戏服务器插件提供鉴权查询接口。
 
 - **插件标识**：`wishingskin.server-sync`
-- **当前版本**：`0.1.0`
+- **当前版本**：`0.1.1`
 - **协议版本**：`protocol: 2`
 - **入口页面**：管理端 `admin.html`
 

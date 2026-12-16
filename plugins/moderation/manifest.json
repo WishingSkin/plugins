@@ -3,7 +3,7 @@
     "id": "wishingskin.moderation",
     "name": "合规校验与内容审核",
     "description": "为角色名、昵称与材质上传提供同步敏感词、正则规则、图像健康度检测与外部审核接口校验。",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "settingsNamespace": "wishingskin.moderation",
     "migrationVersion": 0,
     "permissions": ["hooks", "hooks.image", "routes.admin", "frontend", "database"],

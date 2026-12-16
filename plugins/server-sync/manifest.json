@@ -3,7 +3,7 @@
     "id": "wishingskin.server-sync",
     "name": "社群与游戏服务器联动",
     "description": "将站点角色、材质与正版验证事件推送至 Discord / KOOK / 游戏服务器 Webhook，并提供服务端鉴权查询接口。",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "settingsNamespace": "wishingskin.server-sync",
     "migrationVersion": 0,
     "permissions": [

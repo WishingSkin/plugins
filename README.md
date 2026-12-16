@@ -37,14 +37,14 @@ https://wishingskin.github.io/plugins/catalog.json
 
 | 目录 | 插件标识 | 当前版本 | 定位与说明 |
 | --- | --- | --- | --- |
-| [moderation](plugins/moderation/README.md) | `wishingskin.moderation` | `0.1.0` | 合规校验与内容审核（敏感词、RE2 正则、空白/纯色图拦截与外部审核 Webhook） |
+| [moderation](plugins/moderation/README.md) | `wishingskin.moderation` | `0.1.1` | 合规校验与内容审核（敏感词、RE2 正则、空白/纯色图拦截与外部审核 Webhook） |
 | [skin-overlays](plugins/skin-overlays/README.md) | `wishingskin.skin-overlays` | `0.1.0` | 皮肤装扮叠层（冬日围巾等透明装饰层叠加、实时预览与一键穿戴） |
-| [skin-editor](plugins/skin-editor/README.md) | `wishingskin.skin-editor` | `0.1.0` | 在线皮肤编辑器（64×64 皮肤与 64×32 披风画布、框选 AI 局部重绘、聚类提色与 3D 动作预览） |
+| [skin-editor](plugins/skin-editor/README.md) | `wishingskin.skin-editor` | `0.2.0` | 在线皮肤编辑器（64×64 皮肤与 64×32 披风画布、框选 AI 局部重绘、聚类提色与 3D 动作预览） |
 | [skin-tools](plugins/skin-tools/README.md) | `wishingskin.skin-tools` | `0.1.0` | 皮肤格式与调色工具（64×32 升级、Steve/Alex 手臂转换、HSL 调色与杂点清理） |
-| [render-card](plugins/render-card/README.md) | `wishingskin.render-card` | `0.1.0` | 角色渲染与玩家名片（公开头像、全身渲染图、SVG 名片与透明背景角色海报导出） |
-| [server-sync](plugins/server-sync/README.md) | `wishingskin.server-sync` | `0.1.0` | 社群与游戏服务器联动（Discord / KOOK / 通用事件推送与服务端鉴权查询） |
+| [render-card](plugins/render-card/README.md) | `wishingskin.render-card` | `0.2.0` | 角色渲染与玩家名片（公开头像、全身渲染图、SVG 名片与透明背景角色海报导出） |
+| [server-sync](plugins/server-sync/README.md) | `wishingskin.server-sync` | `0.1.1` | 社群与游戏服务器联动（Discord / KOOK / 通用事件推送与服务端鉴权查询） |
 | [cape-studio](plugins/cape-studio/README.md) | `wishingskin.cape-studio` | `0.1.0` | 披风与鞘翅工坊（原版 16 色旗帜 `/give` 转披风、渐变 4×4 Bayer 抖动与像素徽章导出） |
-| [ai-skin](plugins/ai-skin/README.md) | `wishingskin.ai-skin` | `0.1.0-beta.1` | AI 皮肤工坊测试版（多协议 LLM/图像与 BYOK 模型列表拉取、皮肤及披风/鞘翅生成、多草案择一投影） |
+| [ai-skin](plugins/ai-skin/README.md) | `wishingskin.ai-skin` | `0.1.0-beta.2` | AI 皮肤工坊测试版（多协议 LLM/图像与 BYOK 模型列表拉取、皮肤及披风/鞘翅生成、多草案择一投影） |
 
 ## 规划与预留路线（尚未实现代码）
 

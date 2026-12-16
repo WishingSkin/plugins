@@ -3,7 +3,7 @@
     "id": "wishingskin.ai-skin",
     "name": "AI 皮肤工坊（测试版）",
     "description": "【测试版】通过自然语言描述生成标准 64×64 Minecraft 皮肤与 64×32~256×128 披风/鞘翅，支持模型列表拉取、多草案择一投影、纯文本 D2-Strict 与云端 B2-v2。",
-    "version": "0.1.0-beta.1",
+    "version": "0.1.0-beta.2",
     "settingsNamespace": "wishingskin.ai-skin",
     "migrationVersion": 0,
     "permissions": [

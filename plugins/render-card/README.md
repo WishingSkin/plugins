@@ -3,7 +3,7 @@
 提供角色头像、全身渲染图、玩家 SVG 名片公开端点与带 Alpha 透明通道高清角色海报导出，支持与 `wishingskin.ai-skin` 通过 `draftPoster` 上下文跨插件联动导出。
 
 - **插件标识**：`wishingskin.render-card`
-- **当前版本**：`0.1.0`
+- **当前版本**：`0.2.0`
 - **协议版本**：`protocol: 2`
 - **前端入口**：用户工作区 `studio.html`（`slot: user.tools`）
 
