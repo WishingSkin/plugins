@@ -17,9 +17,9 @@
     {
       "id": "wishingskin.moderation",
       "name": "合规校验与内容审核",
-      "version": "0.1.0",
-      "url": "https://github.com/WishingSkin/plugins/releases/download/moderation-v0.1.0/wishingskin.moderation-0.1.0.zip",
-      "sha256": "fc6655a13ea48d0a159ba1d33aa74dac65b61f7337c1a97da235aa63bb9d8f38"
+      "version": "0.1.1",
+      "url": "https://github.com/WishingSkin/plugins/releases/download/moderation-v0.1.1/wishingskin.moderation-0.1.1.zip",
+      "sha256": "e123164e6ca2785e4ee0a1d1023c9f5f2f1a49ecb3015c58f4b013db5e3b2be3"
     },
     {
       "id": "wishingskin.render-card",
