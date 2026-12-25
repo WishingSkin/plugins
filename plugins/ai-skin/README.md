@@ -1,12 +1,12 @@
 # AI 皮肤工坊（测试版） (`wishingskin.ai-skin`)
 
 > [!NOTE]
-> 本插件当前处于 `0.1.0-beta.2` 测试版阶段，视觉生成算法与前端交互仍在持续打磨中。
+> 本插件当前处于 `0.1.0-beta.3` 测试版阶段，视觉生成算法与前端交互仍在持续打磨中。
 
 通过自然语言描述生成标准 64×64 Minecraft 皮肤以及 64×32 / 128×64 / 256×128 披风与匹配鞘翅，支持多协议模型列表拉取、多草案并行生成与择一投影结算、纯文本 D2-Strict 分面像素精绘、云端图像 B2-v2 正交投影与外部专用算力节点，并可一键流转至 `wishingskin.skin-editor` 精修或 `wishingskin.render-card` 导出透明背景海报。
 
 - **插件标识**：`wishingskin.ai-skin`
-- **当前版本**：`0.1.0-beta.2`（Pre-release）
+- **当前版本**：`0.1.0-beta.3`（Pre-release）
 - **协议版本**：`protocol: 2`
 - **前端入口**：
   - 管理端 `admin.html`（查看引擎可用状态、发起管理测试与清理日志）
@@ -66,6 +66,7 @@
 | `llm_render_mode` | `text` | `pixel_grid` | 文本策略：`pixel_grid`（D2-Strict，推荐）或 `recipe`（旧版） |
 | `llm_api_format` | `text` | `auto` | 文本接口协议：`auto` / `openai_chat` / `openai_responses` / `anthropic` / `gemini` |
 | `llm_response_mode` | `text` | `auto` | 文本响应方式：`auto`（必要时自动回退流式）/ `sync` / `stream` |
+| `llm_reasoning_effort` | `text` | `auto` | 可选推理强度：`auto`（自动不传，推荐）/ `none` / `minimal` / `low` / `medium` / `high`，遇上游 400 拒绝自动剥离重试 |
 | `image_api_url` | `text` | `""` | 图像模型 API 地址（支持 Images / Responses / Chat / Gemini / Imagen） |
 | `image_api_key` | `secret` | — | 图像模型 API Key |
 | `image_model` | `text` | `gpt-image-1` | 图像引擎所使用的模型标识 |
@@ -80,12 +81,15 @@
 | `daily_limit` | `number` | `5` | 每名用户每日成功生成上限（0 表示仅管理员可用） |
 | `cooldown_seconds` | `number` | `15` | 同一用户连续两次提交的最小冷却秒数 |
 | `allow_public_save` | `boolean` | `false` | 是否允许用户将 AI 生成的皮肤直接设为公开 |
-| `timeout_seconds` | `number` | `90` | 单次 AI 任务超时秒数，有效范围 15 至 240 秒 |
+| `timeout_seconds` | `number` | `180` | 单次 AI 任务超时秒数，有效范围 15 至 300 秒（推理模型建议 120–240 秒） |
 | `allow_byok` | `boolean` | `false` | 是否允许用户自带文本/图像 API Key (BYOK) |
 | `byok_skip_points` | `boolean` | `true` | 用户使用 BYOK 时是否免扣站点积分 |
 | `byok_skip_daily_limit` | `boolean` | `false` | 用户使用 BYOK 时是否不计入站内每日生成次数限制 |
 
 ## 独立开发与构建
+
+> [!NOTE]
+> 中转站兼容性：当上游对 `HTTP 400 / 422` 报错进行脱敏（未返回具体参数名）且非鉴权/额度/模型缺失等错误时，文本引擎会自动按阶梯尝试：① 剥离 `reasoning` / `response_format` / `temperature` 等可选参数；② 在 `auto` 模式下切换为 `stream: true` 流式读取；③ 折叠 `system` / `instructions` 到首条用户消息（Anthropic 另尝试将 `max_tokens` 降至 `4096`）。
 
 ```bash
 go test -count=1 ./plugins/ai-skin/...

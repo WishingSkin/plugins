@@ -1,0 +1,51 @@
+WishingSkin Official Plugins
+Copyright (c) 2026 Kyan (Kyanetwork) <service@kyanet.work>
+Chinese Author Name: 清安 (Kyan / Kyanetwork)
+
+Original Repository: https://github.com/WishingSkin/plugins
+License: KSAL-SA-1.0 (LicenseRef-Kyanetwork-SAL-SA-1.0)
+
+------------------------------------------------------------------------------
+ATTRIBUTION & THIRD-PARTY NOTICE REQUIREMENT
+------------------------------------------------------------------------------
+This software includes or is derived from WishingSkin Official Plugins,
+created and maintained by Kyan (清安 / Kyanetwork).
+
+If you redistribute, package, publicly deploy, or create derivative works
+based on this project:
+  1. Keep this NOTICE file and the accompanying LICENSE file intact.
+  2. Include the attribution below in your Third-Party Notices, legal/credits
+     documentation, and (for apps, plugins, web UIs, or CLI tools) a visible
+     user-facing location such as an "About" screen, README credits, or CLI
+     help/version output:
+
+       Based on WishingSkin Official Plugins by Kyan (Kyanetwork)
+       Source: https://github.com/WishingSkin/plugins
+       License: KSAL-SA-1.0
+
+  3. Do not use the original project name, logo, or official brand visuals to
+     imply endorsement or represent a modified public release as official.
+     (See ASSET-POLICY.md in this repository.)
+
+------------------------------------------------------------------------------
+HISTORICAL VERSIONS NOTICE
+------------------------------------------------------------------------------
+Plugin versions released prior to the KSAL-SA-1.0 transition were previously
+published under the MIT License and remain permanently available under those
+original terms. New releases adopt KSAL-SA-1.0.
+
+------------------------------------------------------------------------------
+MODIFICATION NOTICE (FOR DERIVATIVE WORKS — FILL IN IF MODIFIED)
+------------------------------------------------------------------------------
+Modified by: <YOUR_NAME_OR_ORG>
+Date: <YYYY-MM-DD>
+Summary of changes:
+  - <Describe key modifications clearly so recipients can distinguish your
+    changes from the original upstream project.>
+
+------------------------------------------------------------------------------
+COMMERCIAL LICENSING & INQUIRIES
+------------------------------------------------------------------------------
+For commercial licensing inquiries, Share-Alike waivers, brand/asset
+permissions, or attribution waivers, contact:
+  service@kyanet.work

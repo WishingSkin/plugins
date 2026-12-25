@@ -345,3 +345,27 @@ func TestV2ManifestValidationAndSigning(t *testing.T) {
 		t.Fatalf("expected settings with defaults/options to pack cleanly, got %v", err)
 	}
 }
+
+func TestAllRepoPluginManifestsValid(t *testing.T) {
+	paths, err := filepath.Glob(filepath.Join("..", "..", "plugins", "*", "manifest.json"))
+	if err != nil {
+		t.Fatalf("glob manifests: %v", err)
+	}
+	if len(paths) == 0 {
+		t.Fatal("expected at least one plugin manifest.json in repo")
+	}
+	for _, p := range paths {
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatalf("read %s: %v", p, err)
+		}
+		var src SourceManifest
+		if err := json.Unmarshal(raw, &src); err != nil {
+			t.Fatalf("parse %s: %v", p, err)
+		}
+		normalizeSourceManifest(&src)
+		if err := validateSourceManifest(src); err != nil {
+			t.Fatalf("validate %s: %v", p, err)
+		}
+	}
+}

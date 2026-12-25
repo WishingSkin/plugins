@@ -53,6 +53,7 @@ type aiConfig struct {
 	LLMRenderMode      string
 	LLMAPIFormat       string
 	LLMResponseMode    string
+	LLMReasoningEffort string
 	ImageApiURL        string
 	ImageApiKey        string
 	ImageModel         string
@@ -80,8 +81,9 @@ type aiBYOKInput struct {
 	APIKey       string `json:"apiKey"`
 	Model        string `json:"model"`
 	APIFormat    string `json:"apiFormat"`
-	ResponseMode string `json:"responseMode"`
-	RenderMode   string `json:"renderMode"`
+	ResponseMode    string `json:"responseMode"`
+	ReasoningEffort string `json:"reasoningEffort"`
+	RenderMode      string `json:"renderMode"`
 	ImageMode    string `json:"imageMode"`
 }
 
@@ -276,7 +278,7 @@ func parseAIConfig(settings map[string]any) aiConfig {
 	cfg := aiConfig{
 		DailyLimit:        5,
 		CooldownSeconds:   15,
-		Timeout:           90 * time.Second,
+		Timeout:           180 * time.Second,
 		LLMAPIFormat:      llmFormatAuto,
 		LLMResponseMode:   llmRespAuto,
 		ImageAPIFormat:    imageFormatAuto,
@@ -302,6 +304,7 @@ func parseAIConfig(settings map[string]any) aiConfig {
 	}
 	cfg.LLMAPIFormat = normalizeLLMFormat(str("llm_api_format"))
 	cfg.LLMResponseMode = normalizeLLMResponseMode(str("llm_response_mode"))
+	cfg.LLMReasoningEffort = normalizeReasoningEffort(str("llm_reasoning_effort"))
 	cfg.ImageApiURL = str("image_api_url")
 	cfg.ImageApiKey = str("image_api_key")
 	cfg.ImageModel = str("image_model")
@@ -344,8 +347,8 @@ func parseAIConfig(settings map[string]any) aiConfig {
 		sec := int(v)
 		if sec < 15 {
 			sec = 15
-		} else if sec > 240 {
-			sec = 240
+		} else if sec > 300 {
+			sec = 300
 		}
 		cfg.Timeout = time.Duration(sec) * time.Second
 	}
@@ -472,6 +475,7 @@ func applyBYOKConfig(base aiConfig, chosen string, byok *aiBYOKInput) (aiConfig,
 		execCfg.LLMModel = strings.TrimSpace(byok.Model)
 		execCfg.LLMAPIFormat = normalizeLLMFormat(byok.APIFormat)
 		execCfg.LLMResponseMode = normalizeLLMResponseMode(byok.ResponseMode)
+		execCfg.LLMReasoningEffort = normalizeReasoningEffort(byok.ReasoningEffort)
 		if rm := strings.ToLower(strings.TrimSpace(byok.RenderMode)); rm == "recipe" || rm == "pixel_grid" {
 			execCfg.LLMRenderMode = rm
 		}
@@ -1107,23 +1111,25 @@ func routePostBYOKTest(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest
 		APIURL       string       `json:"apiUrl"`
 		APIKey       string       `json:"apiKey"`
 		APIFormat    string       `json:"apiFormat"`
-		ResponseMode string       `json:"responseMode"`
-		RenderMode   string       `json:"renderMode"`
-		ImageMode    string       `json:"imageMode"`
-		BYOK         *aiBYOKInput `json:"byok"`
+		ResponseMode    string       `json:"responseMode"`
+		ReasoningEffort string       `json:"reasoningEffort"`
+		RenderMode      string       `json:"renderMode"`
+		ImageMode       string       `json:"imageMode"`
+		BYOK            *aiBYOKInput `json:"byok"`
 	}
 	if err := json.Unmarshal(req.Body, &body); err != nil {
 		return errResp(400, "请求参数无效")
 	}
 	byokCfg := aiBYOKInput{
-		Enabled:      true,
-		APIURL:       body.APIURL,
-		APIKey:       body.APIKey,
-		Model:        body.Model,
-		APIFormat:    body.APIFormat,
-		ResponseMode: body.ResponseMode,
-		RenderMode:   body.RenderMode,
-		ImageMode:    body.ImageMode,
+		Enabled:         true,
+		APIURL:          body.APIURL,
+		APIKey:          body.APIKey,
+		Model:           body.Model,
+		APIFormat:       body.APIFormat,
+		ResponseMode:    body.ResponseMode,
+		ReasoningEffort: body.ReasoningEffort,
+		RenderMode:      body.RenderMode,
+		ImageMode:       body.ImageMode,
 	}
 	if body.BYOK != nil {
 		byokCfg = *body.BYOK
@@ -1142,7 +1148,7 @@ func routePostBYOKTest(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest
 	}
 
 	started := time.Now()
-	probeCtx, cancel := context.WithTimeout(ctx, min(execCfg.Timeout, 25*time.Second))
+	probeCtx, cancel := context.WithTimeout(ctx, min(execCfg.Timeout, 45*time.Second))
 	defer cancel()
 
 	if target == engineStructuredLLM {
@@ -1742,7 +1748,7 @@ func (m *jobManager) failJob(jobID, errMsg string, dur time.Duration) {
 		Engine:     engLabel,
 		Status:     "failed",
 		DurationMs: j.DurationMs,
-		Detail:     truncateRunes(errMsg, 80),
+		Detail:     truncateRunes(errMsg, 240),
 	})
 }
 

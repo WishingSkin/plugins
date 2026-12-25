@@ -221,6 +221,18 @@
             <select id="byok-strategy"></select>
           </label>
         </div>
+        <div id="byok-reasoning-wrap">
+          <label>推理强度（可选，仅文本模型）
+            <select id="byok-reasoning-effort">
+              <option value="">自动（不传，推荐）</option>
+              <option value="none">关闭思考 (none)</option>
+              <option value="minimal">极低 (minimal)</option>
+              <option value="low">低（推荐省时省费）</option>
+              <option value="medium">中（均衡）</option>
+              <option value="high">高 (high)</option>
+            </select>
+          </label>
+        </div>
         <div class="grid-2">
           <label>API 地址（HTTPS）
             <input id="byok-url" type="url" maxlength="2048" placeholder="https://api.openai.com/v1/chat/completions" />
@@ -485,8 +497,8 @@
   }
 
   const byokDrafts = {
-    structured_llm: { preset: 'custom', apiFormat: 'auto', responseMode: 'auto', strategy: '', apiUrl: '', model: '', apiKey: '' },
-    image_api: { preset: 'custom', apiFormat: 'auto', responseMode: 'auto', strategy: '', apiUrl: '', model: '', apiKey: '' }
+    structured_llm: { preset: 'custom', apiFormat: 'auto', responseMode: 'auto', reasoningEffort: '', strategy: '', apiUrl: '', model: '', apiKey: '' },
+    image_api: { preset: 'custom', apiFormat: 'auto', responseMode: 'auto', reasoningEffort: '', strategy: '', apiUrl: '', model: '', apiKey: '' }
   };
   let byokCurrentEngine = 'structured_llm';
 
@@ -562,6 +574,7 @@
       preset: document.getElementById('byok-preset').value || 'custom',
       apiFormat: document.getElementById('byok-format').value || 'auto',
       responseMode: document.getElementById('byok-response-mode').value || 'auto',
+      reasoningEffort: document.getElementById('byok-reasoning-effort').value || '',
       strategy: document.getElementById('byok-strategy').value || '',
       apiUrl: document.getElementById('byok-url').value.trim(),
       model: document.getElementById('byok-model').value.trim(),
@@ -596,6 +609,8 @@
     fillSelect('byok-format', byokFormatOptions[eng], draft.apiFormat);
     fillSelect('byok-response-mode', byokResponseOptions[eng], draft.responseMode);
     fillSelect('byok-strategy', byokStrategyOptions[eng], draft.strategy);
+    document.getElementById('byok-reasoning-wrap').hidden = eng !== 'structured_llm';
+    document.getElementById('byok-reasoning-effort').value = draft.reasoningEffort || '';
 
     const defPreset = byokPresetsByEngine[eng][0];
     document.getElementById('byok-url').placeholder = defPreset.url;
@@ -655,6 +670,7 @@
       responseMode: d.responseMode || 'auto'
     };
     if (engineId === 'structured_llm' && d.strategy) out.renderMode = d.strategy;
+    if (engineId === 'structured_llm' && d.reasoningEffort) out.reasoningEffort = d.reasoningEffort;
     if (engineId === 'image_api' && d.strategy) out.imageMode = d.strategy;
     return out;
   }

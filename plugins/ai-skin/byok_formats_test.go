@@ -662,3 +662,181 @@ func TestImageFormatsAndResponseModes(t *testing.T) {
 		_ = image.Rect(0, 0, 64, 64)
 	})
 }
+
+func TestRelaySanitized400FallbackAndReasoningEffort(t *testing.T) {
+	redacted400 := func(w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"error": map[string]string{"message": "上游拒绝了本次请求：请求参数不被接受，请检查后重试"},
+		})
+	}
+
+	t.Run("strips temp and response_format on generic relay 400", func(t *testing.T) {
+		var attempts int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			attempts++
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if _, ok := body["temperature"]; ok {
+				redacted400(w)
+				return
+			}
+			if _, ok := body["response_format"]; ok {
+				redacted400(w)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"choices": []map[string]any{{"message": map[string]string{"content": `{"ok":true}`}}},
+			})
+		}))
+		defer srv.Close()
+
+		cfg := aiConfig{LLMApiURL: srv.URL, LLMApiKey: "k", LLMModel: "gpt-6.3-astra", LLMAPIFormat: llmFormatOpenAIChat, LLMResponseMode: llmRespAuto, Timeout: 5 * time.Second}
+		got, err := callStructuredLLMText(context.Background(), cfg, "gpt-6.3-astra", "sys", "hi", nil, nil)
+		if err != nil || !strings.Contains(got, `"ok":true`) || attempts != 2 {
+			t.Fatalf("expected success on attempt 2, attempts=%d got=%q err=%v", attempts, got, err)
+		}
+	})
+
+	t.Run("escalates to stream SSE on generic relay 400", func(t *testing.T) {
+		var attempts int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			attempts++
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			stream, _ := body["stream"].(bool)
+			if !stream {
+				redacted400(w)
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"ok\\\":true}\"}}]}\n\ndata: [DONE]\n\n"))
+		}))
+		defer srv.Close()
+
+		cfg := aiConfig{LLMApiURL: srv.URL, LLMApiKey: "k", LLMModel: "gpt-6.3-astra", LLMAPIFormat: llmFormatOpenAIChat, LLMResponseMode: llmRespAuto, Timeout: 5 * time.Second}
+		got, err := callStructuredLLMText(context.Background(), cfg, "gpt-6.3-astra", "sys", "hi", nil, nil)
+		if err != nil || !strings.Contains(got, `"ok":true`) || attempts != 3 {
+			t.Fatalf("expected SSE fallback success on attempt 3, attempts=%d got=%q err=%v", attempts, got, err)
+		}
+	})
+
+	t.Run("folds system role to user on generic relay 400", func(t *testing.T) {
+		var attempts int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			attempts++
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			msgs, _ := body["messages"].([]any)
+			for _, m := range msgs {
+				if mm, ok := m.(map[string]any); ok && mm["role"] == "system" {
+					redacted400(w)
+					return
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"choices": []map[string]any{{"message": map[string]string{"content": `{"ok":true}`}}},
+			})
+		}))
+		defer srv.Close()
+
+		cfg := aiConfig{LLMApiURL: srv.URL, LLMApiKey: "k", LLMModel: "o-relay", LLMAPIFormat: llmFormatOpenAIChat, LLMResponseMode: llmRespAuto, Timeout: 5 * time.Second}
+		got, err := callStructuredLLMText(context.Background(), cfg, "o-relay", "SYS_PROMPT", "USER_PROMPT", nil, nil)
+		if err != nil || !strings.Contains(got, `"ok":true`) || attempts != 4 {
+			t.Fatalf("expected folded system success on attempt 4, attempts=%d got=%q err=%v", attempts, got, err)
+		}
+	})
+
+	t.Run("reasoning_effort mapped per protocol and stripped on 400", func(t *testing.T) {
+		// OpenAI Chat: sends reasoning_effort, strips on 400.
+		var chatSawEffort bool
+		var chatAttempts int
+		chatSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			chatAttempts++
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if v, ok := body["reasoning_effort"].(string); ok {
+				if v == "low" {
+					chatSawEffort = true
+				}
+				redacted400(w)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"choices": []map[string]any{{"message": map[string]string{"content": `{"ok":true}`}}},
+			})
+		}))
+		defer chatSrv.Close()
+		cfgChat := aiConfig{LLMApiURL: chatSrv.URL, LLMApiKey: "k", LLMAPIFormat: llmFormatOpenAIChat, LLMResponseMode: llmRespAuto, LLMReasoningEffort: "low", Timeout: 5 * time.Second}
+		if _, err := callStructuredLLMText(context.Background(), cfgChat, "m", "s", "u", nil, nil); err != nil || !chatSawEffort || chatAttempts != 2 {
+			t.Fatalf("chat reasoning failed: saw=%v attempts=%d err=%v", chatSawEffort, chatAttempts, err)
+		}
+
+		// OpenAI Responses: sends reasoning.effort.
+		var respEffort string
+		respSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if rm, ok := body["reasoning"].(map[string]any); ok {
+				respEffort, _ = rm["effort"].(string)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"output_text": `{"ok":true}`})
+		}))
+		defer respSrv.Close()
+		cfgResp := aiConfig{LLMApiURL: respSrv.URL, LLMApiKey: "k", LLMAPIFormat: llmFormatOpenAIResponses, LLMReasoningEffort: "medium", Timeout: 5 * time.Second}
+		if _, err := callStructuredLLMText(context.Background(), cfgResp, "m", "s", "u", nil, nil); err != nil || respEffort != "medium" {
+			t.Fatalf("responses reasoning failed: effort=%q err=%v", respEffort, err)
+		}
+
+		// Anthropic: sends thinking and omits temperature.
+		var antHasTemp, antHasThinking bool
+		antSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			_, antHasTemp = body["temperature"]
+			_, antHasThinking = body["thinking"]
+			_ = json.NewEncoder(w).Encode(map[string]any{"content": []map[string]string{{"type": "text", "text": `{"ok":true}`}}})
+		}))
+		defer antSrv.Close()
+		cfgAnt := aiConfig{LLMApiURL: antSrv.URL, LLMApiKey: "k", LLMAPIFormat: llmFormatAnthropic, LLMReasoningEffort: "low", Timeout: 5 * time.Second}
+		if _, err := callStructuredLLMText(context.Background(), cfgAnt, "claude", "s", "u", nil, nil); err != nil || antHasTemp || !antHasThinking {
+			t.Fatalf("anthropic thinking failed: hasTemp=%v hasThinking=%v err=%v", antHasTemp, antHasThinking, err)
+		}
+
+		// Gemini: sends generationConfig.thinkingConfig.
+		var gemBudget float64 = -1
+		gemSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if gc, ok := body["generationConfig"].(map[string]any); ok {
+				if tc, ok := gc["thinkingConfig"].(map[string]any); ok {
+					gemBudget, _ = tc["thinkingBudget"].(float64)
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"candidates": []map[string]any{{"content": map[string]any{"parts": []map[string]string{{"text": `{"ok":true}`}}}}},
+			})
+		}))
+		defer gemSrv.Close()
+		cfgGem := aiConfig{LLMApiURL: gemSrv.URL, LLMApiKey: "k", LLMAPIFormat: llmFormatGemini, LLMReasoningEffort: "none", Timeout: 5 * time.Second}
+		if _, err := callStructuredLLMText(context.Background(), cfgGem, "gemini-2.5-flash", "s", "u", nil, nil); err != nil || gemBudget != 0 {
+			t.Fatalf("gemini thinkingBudget failed: budget=%v err=%v", gemBudget, err)
+		}
+	})
+
+	t.Run("does not retry non-param 400 model_not_found", func(t *testing.T) {
+		var attempts int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			attempts++
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": "model_not_found: bad-model"}})
+		}))
+		defer srv.Close()
+		cfg := aiConfig{LLMApiURL: srv.URL, LLMApiKey: "k", LLMAPIFormat: llmFormatOpenAIChat, LLMResponseMode: llmRespAuto, Timeout: 5 * time.Second}
+		_, err := callStructuredLLMText(context.Background(), cfg, "bad-model", "s", "u", nil, nil)
+		if err == nil || attempts != 1 {
+			t.Fatalf("expected single attempt for model_not_found, attempts=%d err=%v", attempts, err)
+		}
+	})
+}

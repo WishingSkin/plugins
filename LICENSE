@@ -1,21 +1,336 @@
-MIT License
+Kyanetwork Source-Available Share-Alike License 1.0 (KSAL-SA-1.0)
+SPDX-License-Identifier: LicenseRef-Kyanetwork-SAL-SA-1.0
 
-Copyright (c) 2026 WishingSkin contributors
+Copyright (c) 2026 Kyan (Kyanetwork) <service@kyanet.work>
+Original Project: WishingSkin Official Plugins
+Source Repository: https://github.com/WishingSkin/plugins
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Version 1.0 — English Text Is Controlling
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+IMPORTANT NOTICE:
+This is a source-available, share-alike license, NOT an Open Source Initiative
+(OSI) approved license. It permits personal, educational, non-profit, and
+internal organizational use, restricts Direct Commercial Use without a separate
+written commercial license, and requires disclosure of modified Corresponding
+Source under this same License upon redistribution or external network service
+deployment.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+==============================================================================
+TERMS AND CONDITIONS
+==============================================================================
+
+Section 1. Definitions
+
+"Licensor" means Kyan (Kyanetwork) or the copyright owner designated in the
+copyright notice above who is granting permissions under this License.
+
+"License" means the terms and conditions set forth in this document,
+version 1.0 of the Kyanetwork Source-Available Share-Alike License
+(KSAL-SA-1.0).
+
+"You" (or "Your") means an individual or legal entity exercising permissions
+granted by this License.
+
+"Software" means the source code, scripts, configuration files, build files,
+and associated technical files made available by the Licensor under this
+License, excluding any Excluded Assets.
+
+"Source Form" means the preferred form for making modifications, including
+but not limited to software source code, documentation source directly tied
+to code usage, and build or configuration files.
+
+"Corresponding Source" means all Source Form needed to generate, install,
+build, and run a modified version of the Software or Derivative Works,
+including modified scripts, build instructions, configuration schemas, and
+interface definition files, excluding: (a) general-purpose operating system
+components and standard compilers/runtimes; (b) Excluded Assets; and
+(c) independent end-user data, credentials, secrets, or deployment-specific
+private environment values.
+
+"Object Form" means any form resulting from mechanical transformation,
+compilation, bundling, minification, or translation of a Source Form.
+
+"Derivative Works" means any work, whether in Source Form or Object Form,
+that is based on, derived from, modifies, translates, adapts, or incorporates
+a substantial portion of the Software.
+
+"Internal Use" means use of the Software or Derivative Works solely within
+the internal operations of an individual, household, educational institution,
+non-profit organization, or legal entity (including employees, contractors
+acting exclusively on its behalf, and internal staging or development
+environments), provided that the Software or Derivative Works are not made
+available, sold, licensed, or offered to external third parties or customers
+as a Direct Commercial Use or external network service.
+
+"Direct Commercial Use" means any of the following activities conducted
+without a separate written commercial license from the Licensor:
+  (a) Selling, reselling, sublicensing, renting, leasing, or charging a fee
+      for access to the Software or any Derivative Works, whether standalone
+      or bundled in another product;
+  (b) Packaging, rebranding, wrapping, or republishing the Software or any
+      Derivative Works as a paid product, paid plugin, paid template, or
+      commercial distribution (including app store sales or paid downloads);
+  (c) Operating, offering, or making available the Software or any Derivative
+      Works to external third parties or customers as a hosted service,
+      managed service, Software-as-a-Service (SaaS), API service, or platform
+      that generates revenue (including subscriptions, usage fees, paywalls,
+      enterprise support tiers tied directly to the hosted instance, or
+      advertising specifically monetizing the hosted instance); or
+  (d) Incorporating the Software or any Derivative Works as a core feature,
+      primary value proposition, or principal functional component of a
+      commercial paid product or paid service offered to external third
+      parties.
+
+For clarity, "Direct Commercial Use" does NOT include Internal Use, personal
+learning or experimentation, academic research, non-profit public-interest
+projects, or voluntary, non-exclusive donations/sponsorships that do not
+restrict access to the Software.
+
+"Excluded Assets" means:
+  (a) All trademarks, service marks, trade names, brand names, project names,
+      domain names, logos, icons, and brand identity materials of the
+      Licensor or the original project; and
+  (b) Any non-code or designated core assets expressly excluded in the
+      repository's ASSET-POLICY.md, directory-level LICENSE files, or file
+      headers (including, where designated, original artwork, UI/visual
+      assets, media files, proprietary prompts, curated skill definitions,
+      datasets, or model weights).
+
+"Third-Party Notices" means the legal notices file, open-source acknowledgments
+document, credits page, about screen, or equivalent attribution location
+distributed with a software product or service.
+
+------------------------------------------------------------------------------
+Section 2. Grant of Copyright and Patent License
+
+Subject to Your full compliance with all terms and conditions of this License:
+
+2.1 Copyright License. The Licensor grants You a worldwide, royalty-free,
+non-exclusive, non-transferable, revocable (solely upon termination under
+Section 8) copyright license to:
+  (a) Use, reproduce, copy, and run the Software;
+  (b) Modify the Software and create Derivative Works;
+  (c) Perform Internal Use of the Software and Derivative Works; and
+  (d) Distribute or redistribute copies of the Software or Derivative Works,
+      in Source Form or Object Form, solely for purposes that do not
+      constitute Direct Commercial Use.
+
+2.2 Patent License. The Licensor grants You a worldwide, royalty-free,
+non-exclusive, non-transferable patent license solely to make, have made,
+use, and redistribute the Software to the extent necessary to exercise the
+copyright license granted in Section 2.1, applying only to patent claims
+licensable by the Licensor that are necessarily infringed by the Licensor's
+unmodified Software alone.
+
+2.3 Patent Retaliation. If You or any entity You control initiates patent
+litigation (including a cross-claim or counterclaim) alleging that the
+Software or any contribution incorporated in the Software constitutes direct
+or contributory patent infringement, then all patent licenses granted to You
+under this License for the Software shall terminate as of the date such
+litigation is filed.
+
+------------------------------------------------------------------------------
+Section 3. Direct Commercial Use Restriction
+
+3.1 Prohibition. You may NOT engage in, authorize, or facilitate any Direct
+Commercial Use of the Software or any Derivative Works unless You have first
+obtained an executed, written commercial license from the Licensor.
+
+3.2 Permitted Internal Use. An entity or individual may deploy and use the
+Software internally (for example, as an internal engineering tool, CLI
+utility, internal automation workflow, or internal evaluation system) without
+a commercial license, provided such use strictly remains Internal Use and
+does not provide direct commercial access or external network service access
+to third parties.
+
+3.3 No Sub-licensing Around Restrictions. You may not remove, weaken, or
+override the restrictions in this License when redistributing the Software
+or Derivative Works, nor grant downstream recipients rights broader than
+those granted to You under this License.
+
+------------------------------------------------------------------------------
+Section 4. Mandatory Attribution and Modification Notices
+
+Whenever You distribute, redistribute, publish, or publicly deploy the
+Software or any Derivative Works (whether in Source Form or Object Form),
+You MUST satisfy all of the following conditions:
+
+4.1 Preserve Legal Files. You must retain intact all copyright notices,
+patent notices, disclaimers, this License file, and the original NOTICE file
+(if provided) in all copies and substantial portions of the Software.
+
+4.2 Third-Party Notices Attribution. You must explicitly identify the
+original project in Your Third-Party Notices (or equivalent licenses/credits
+documentation), including:
+  (a) The original project name (WishingSkin Official Plugins);
+  (b) The Licensor / author attribution: Kyan (Kyanetwork);
+  (c) A working reference link to the original repository (https://github.com/WishingSkin/plugins); and
+  (d) A clear statement of the applicable license (KSAL-SA-1.0).
+
+4.3 User-Visible Attribution for Applications and Tools. Where the Software
+or Derivative Works are distributed as an application, plugin, web interface,
+or command-line tool, You must also provide reasonable, user-visible
+attribution in an appropriate location (for example, an "About" or "Credits"
+screen, README acknowledgments section, or CLI help/version output).
+
+4.4 Clear Notice of Modifications. Any modified files and Derivative Works
+must carry prominent notices stating that You changed the original Software,
+so that recipients and end users do not mistakenly attribute Your changes,
+defects, or modifications to the Licensor.
+
+4.5 No Misleading Endorsement. You may not use the name of the Licensor or
+the original project to endorse, sponsor, or imply official approval of Your
+Derivative Works without prior written permission.
+
+------------------------------------------------------------------------------
+Section 5. Share-Alike and Network Service Source Disclosure
+
+5.1 Share-Alike on Redistribution. If You distribute or redistribute any
+modified Software or Derivative Works (whether in Source Form or Object Form),
+You MUST:
+  (a) License the entire Derivative Work (to the extent derived from or
+      directly extending the Software) under this exact License
+      (KSAL-SA-1.0) without imposing additional legal or technical
+      restrictions that prevent recipients from exercising the rights granted
+      herein; and
+  (b) Provide all recipients, free of charge (except at most a reasonable
+      cost of physical media if applicable), with access to the complete
+      Corresponding Source of that version through a publicly accessible
+      network server or alongside the distributed package.
+
+5.2 External Network Service Disclosure (AGPL-Style Clause). If You modify
+the Software and make the modified version available to users outside Your
+organization over a computer network (including as a free web app, public
+hosted instance, community server, bot, or public API), You MUST prominently
+offer all users interacting remotely with that modified version a clear and
+accessible opportunity to obtain the Corresponding Source of the deployed
+version from a network server at no charge, under KSAL-SA-1.0.
+
+5.3 Internal Modifications Exempt. Purely private modifications used solely
+within Internal Use and neither redistributed nor exposed over a network to
+external users do not trigger the disclosure obligations of Sections 5.1 or
+5.2.
+
+5.4 Data and Excluded Assets Clarification. Nothing in this Section 5
+requires You to disclose independent user-owned data, runtime databases,
+API keys, credentials, or private environment secrets. Equally, disclosing
+Corresponding Source does NOT grant any right to redistribute, sublicense,
+or waive reserved rights in any Excluded Assets.
+
+------------------------------------------------------------------------------
+Section 6. Brand, Trademarks, and Excluded Assets
+
+6.1 No Trademark License. This License does NOT grant any right or license
+to use the trade names, trademarks, service marks, project names, domain
+names, logos, or brand identity of the Licensor or the original project,
+except as strictly required for reasonable, factual attribution under
+Section 4.
+
+6.2 Fork and Rebranding Policy (Moderate Policy).
+  (a) Standard Platform Forks: You may create a normal fork of the original
+      repository on code-hosting platforms (such as GitHub, GitLab, or Gitee)
+      for learning, evaluation, backup, submitting pull requests, or
+      non-commercial development.
+  (b) Public Releases and Deployments: If You publicly release, package,
+      distribute compiled builds/installers, publish to a package registry
+      or app store, or deploy a modified Derivative Work as a publicly
+      accessible service for third parties, You MUST:
+        (i)   Use a distinct project name that does not confuse users into
+              believing it is the official release;
+        (ii)  Remove or replace the original project's official logo, app
+              icon, and distinctive brand visuals; and
+        (iii) Limit references to the original project strictly to factual
+              origin statements (for example: "Based on WishingSkin Official Plugins by
+              Kyan (Kyanetwork)" or "Forked from WishingSkin Official Plugins").
+
+6.3 Excluded Assets Protection. Excluded Assets identified in the
+repository's ASSET-POLICY.md, subdirectory LICENSE files, or file headers
+are NOT licensed under this License. Unless expressly licensed separately by
+the Licensor, all rights in such Excluded Assets are reserved, and You may
+not copy, extract, redistribute, or reuse them in Derivative Works or
+external projects.
+
+------------------------------------------------------------------------------
+Section 7. Commercial Licensing Exception
+
+Alternative commercial licenses, SaaS/hosting licenses, exceptions to the
+Share-Alike or Network Service source-disclosure obligations, white-label or
+attribution-waiver agreements, and separate licenses for Excluded Assets
+(including brand assets, core visual materials, or proprietary prompts/data)
+may be granted by the Licensor under separate written terms.
+
+To inquire about a commercial license or written exception, contact:
+  Kyan (Kyanetwork)
+  Email: service@kyanet.work
+
+------------------------------------------------------------------------------
+Section 8. Termination and Cure Period
+
+8.1 Automatic Termination. Your rights under this License terminate
+automatically if You fail to comply with any term or condition of this
+License.
+
+8.2 Cure Period for First Non-Willful Violation. If Your breach is Your first
+violation of this License and was not willful or bad-faith, Your rights will
+be reinstated if You cure the violation in full within thirty (30) calendar
+days after receiving written notice from the Licensor (or upon promptly
+curing it voluntarily before notice), provided You also take reasonable steps
+to prevent recurrence.
+
+8.3 Termination After Failure to Cure or Repeat Breach. If You fail to cure
+within the 30-day period, or if You commit a willful or repeat violation, all
+rights granted to You under this License terminate permanently unless
+explicitly reinstated in writing by the Licensor.
+
+8.4 Effect on Sections Surviving Termination. Sections 1, 6, 8, 9, and 10
+survive any termination of this License. Termination of Your rights does not
+terminate the rights of third parties who received copies from You in full
+compliance with this License, provided they remain in compliance.
+
+------------------------------------------------------------------------------
+Section 9. Disclaimer of Warranty and Limitation of Liability
+
+9.1 NO WARRANTY. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE, ACCURACY, AND
+NON-INFRINGEMENT. THE ENTIRE RISK AS TO THE QUALITY, SECURITY, AND
+PERFORMANCE OF THE SOFTWARE IS WITH YOU.
+
+9.2 LIMITATION OF LIABILITY. IN NO EVENT AND UNDER NO LEGAL THEORY, WHETHER
+IN TORT (INCLUDING NEGLIGENCE), CONTRACT, OR OTHERWISE, SHALL THE LICENSOR
+OR ANY CONTRIBUTOR BE LIABLE TO YOU FOR ANY DAMAGES, INCLUDING ANY DIRECT,
+INDIRECT, SPECIAL, INCIDENTAL, EXEMPLARY, PUNITIVE, OR CONSEQUENTIAL DAMAGES
+OF ANY CHARACTER ARISING AS A RESULT OF THIS LICENSE OR OUT OF THE USE OR
+INABILITY TO USE THE SOFTWARE (INCLUDING BUT NOT LIMITED TO DAMAGES FOR LOSS
+OF GOODWILL, WORK STOPPAGE, DATA LOSS, COMPUTER FAILURE OR MALFUNCTION, OR
+LOST PROFITS), EVEN IF THE LICENSOR HAS BEEN ADVISED OF THE POSSIBILITY OF
+SUCH DAMAGES.
+
+------------------------------------------------------------------------------
+Section 10. Controlling Language, Severability, and Reservation of Rights
+
+10.1 Controlling Language. The English text of this License is the sole
+authoritative and legally controlling version. Any translations or summaries
+(including Chinese explanations) are provided solely for convenience and
+readability and shall have no legal effect in the event of any discrepancy
+or ambiguity.
+
+10.2 Severability. If any provision of this License is held invalid, illegal,
+or unenforceable by a court of competent jurisdiction, such provision shall
+be reformed only to the minimum extent necessary to make it enforceable, and
+the remaining provisions of this License shall continue in full force and
+effect.
+
+10.3 Entire Agreement and Amendments. This License constitutes the entire
+agreement between You and the Licensor regarding the Software for the
+version distributed under it. No waiver of any breach shall be deemed a
+waiver of any subsequent breach. Versions of the Software already distributed
+under this License remain governed by this version unless the Licensor
+issues a new version of the Software under different terms.
+
+10.4 Reservation of Rights. All rights not expressly granted by the Licensor
+under this License are hereby reserved.
+
+==============================================================================
+END OF KSAL-SA-1.0 TERMS AND CONDITIONS
+==============================================================================

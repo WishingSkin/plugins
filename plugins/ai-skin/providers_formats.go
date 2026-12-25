@@ -72,6 +72,63 @@ func normalizeLLMResponseMode(raw string) string {
 	}
 }
 
+func normalizeReasoningEffort(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "none", "minimal", "low", "medium", "high":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return ""
+	}
+}
+
+func reasoningEffortBudget(effort string, allowZero bool) (int, bool) {
+	switch effort {
+	case "none":
+		if allowZero {
+			return 0, true
+		}
+		return 0, false
+	case "minimal":
+		return 512, true
+	case "low":
+		return 1024, true
+	case "medium":
+		return 4096, true
+	case "high":
+		return 8192, true
+	default:
+		return 0, false
+	}
+}
+
+func isNonParamUpstreamError(bodyBytes []byte) bool {
+	low := strings.ToLower(string(bodyBytes))
+	for _, kw := range []string{
+		"invalid_api_key", "authentication", "unauthorized",
+		"insufficient_quota", "quota", "billing", "rate_limit",
+		"model_not_found", "does not exist", "context_length",
+		"maximum context", "content_filter", "safety", "moderation",
+	} {
+		if strings.Contains(low, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+func upstreamLLMHTTPError(format string, status int, bodyBytes []byte, secret string, degraded bool) error {
+	base := upstreamHTTPError("文本模型", status, bodyBytes, secret)
+	if degraded || status == http.StatusBadRequest || status == http.StatusUnprocessableEntity {
+		tag := "（协议 " + format
+		if degraded {
+			tag += "，已尝试降级参数/流式"
+		}
+		tag += "）"
+		return fmt.Errorf("%s%s", base.Error(), tag)
+	}
+	return base
+}
+
 func normalizeImageFormat(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case imageFormatOpenAIImages, imageFormatOpenAIResponses, imageFormatOpenAIChatImage, imageFormatGemini:
@@ -425,21 +482,42 @@ func callOpenAIChatText(ctx context.Context, cfg aiConfig, modelName, systemProm
 	if err != nil {
 		return "", err
 	}
-	messages := []map[string]any{
-		{"role": "system", "content": systemPrompt},
-		{"role": "user", "content": buildLLMUserContent(userText, refImage)},
-	}
-	for _, turn := range extraTurns {
-		messages = append(messages, map[string]any{"role": turn.Role, "content": turn.Text})
+	effort := normalizeReasoningEffort(cfg.LLMReasoningEffort)
+
+	buildMessages := func(foldSystem bool) []map[string]any {
+		if foldSystem {
+			combined := userText
+			if strings.TrimSpace(systemPrompt) != "" {
+				combined = systemPrompt + "\n\n" + userText
+			}
+			msgs := []map[string]any{
+				{"role": "user", "content": buildLLMUserContent(combined, refImage)},
+			}
+			for _, turn := range extraTurns {
+				msgs = append(msgs, map[string]any{"role": turn.Role, "content": turn.Text})
+			}
+			return msgs
+		}
+		msgs := []map[string]any{
+			{"role": "system", "content": systemPrompt},
+			{"role": "user", "content": buildLLMUserContent(userText, refImage)},
+		}
+		for _, turn := range extraTurns {
+			msgs = append(msgs, map[string]any{"role": turn.Role, "content": turn.Text})
+		}
+		return msgs
 	}
 
-	doReq := func(useJSONFormat, useTemp, useStream bool) (int, string, []byte, error) {
+	doReq := func(useJSONFormat, useTemp, useReasoning, useStream, foldSystem bool) (int, string, []byte, error) {
 		payload := map[string]any{
 			"model":    modelName,
-			"messages": messages,
+			"messages": buildMessages(foldSystem),
 		}
 		if useTemp {
 			payload["temperature"] = 0.55
+		}
+		if useReasoning && effort != "" {
+			payload["reasoning_effort"] = effort
 		}
 		if useJSONFormat {
 			payload["response_format"] = map[string]string{"type": "json_object"}
@@ -468,31 +546,57 @@ func callOpenAIChatText(ctx context.Context, cfg aiConfig, modelName, systemProm
 
 	useJSONFormat := true
 	useTemp := true
+	useReasoning := effort != ""
 	useStream := respMode == llmRespStream
-	status, ct, bodyBytes, err := doReq(useJSONFormat, useTemp, useStream)
+	foldSystem := false
+	degraded := false
+	status, ct, bodyBytes, err := doReq(useJSONFormat, useTemp, useReasoning, useStream, foldSystem)
 	if err != nil {
 		return "", err
 	}
-	for retries := 0; retries < 3; retries++ {
+	for retries := 0; retries < 4; retries++ {
 		if status >= 200 && status < 300 {
+			break
+		}
+		if status != http.StatusBadRequest && status != http.StatusUnprocessableEntity {
 			break
 		}
 		low := strings.ToLower(string(bodyBytes))
 		changed := false
-		if useJSONFormat && (status == http.StatusBadRequest || status == http.StatusUnprocessableEntity) && strings.Contains(low, "response_format") {
+		if useReasoning && strings.Contains(low, "reasoning") {
+			useReasoning = false
+			changed = true
+		} else if useJSONFormat && strings.Contains(low, "response_format") {
 			useJSONFormat = false
 			changed = true
-		} else if useTemp && (status == http.StatusBadRequest || status == http.StatusUnprocessableEntity) && strings.Contains(low, "temperature") {
+		} else if useTemp && strings.Contains(low, "temperature") {
 			useTemp = false
 			changed = true
 		} else if !useStream && respMode == llmRespAuto && looksLikeStreamRequired(status, bodyBytes) {
 			useStream = true
 			changed = true
+		} else if !foldSystem && strings.Contains(low, "system") && strings.Contains(low, "role") {
+			foldSystem = true
+			changed = true
+		} else if checkRefImageRejection(len(refImage) > 0, status, bodyBytes) == nil && !isNonParamUpstreamError(bodyBytes) {
+			if useReasoning || useJSONFormat || useTemp {
+				useReasoning = false
+				useJSONFormat = false
+				useTemp = false
+				changed = true
+			} else if !useStream && respMode == llmRespAuto {
+				useStream = true
+				changed = true
+			} else if !foldSystem {
+				foldSystem = true
+				changed = true
+			}
 		}
 		if !changed {
 			break
 		}
-		status, ct, bodyBytes, err = doReq(useJSONFormat, useTemp, useStream)
+		degraded = true
+		status, ct, bodyBytes, err = doReq(useJSONFormat, useTemp, useReasoning, useStream, foldSystem)
 		if err != nil {
 			return "", err
 		}
@@ -501,7 +605,7 @@ func callOpenAIChatText(ctx context.Context, cfg aiConfig, modelName, systemProm
 		return "", refErr
 	}
 	if status < 200 || status >= 300 {
-		return "", upstreamHTTPError("文本模型", status, bodyBytes, cfg.LLMApiKey)
+		return "", upstreamLLMHTTPError(llmFormatOpenAIChat, status, bodyBytes, cfg.LLMApiKey, degraded)
 	}
 	text, err := parseLLMResponseBody(ct, bodyBytes, cfg.LLMApiKey)
 	if err != nil {
@@ -516,41 +620,54 @@ func callOpenAIResponsesText(ctx context.Context, cfg aiConfig, modelName, syste
 	if err != nil {
 		return "", err
 	}
+	effort := normalizeReasoningEffort(cfg.LLMReasoningEffort)
 
-	userContent := []map[string]any{
-		{"type": "input_text", "text": userText},
-	}
-	if len(refImage) > 0 {
-		dataURI := "data:" + detectImageMIMEType(refImage) + ";base64," + base64.StdEncoding.EncodeToString(refImage)
-		userContent = append(userContent, map[string]any{
-			"type":      "input_image",
-			"image_url": dataURI,
-		})
-	}
-	inputItems := []map[string]any{
-		{"role": "user", "content": userContent},
-	}
-	for _, turn := range extraTurns {
-		partType := "input_text"
-		if turn.Role == "assistant" {
-			partType = "output_text"
+	buildInput := func(foldSystem bool) []map[string]any {
+		firstText := userText
+		if foldSystem && strings.TrimSpace(systemPrompt) != "" {
+			firstText = systemPrompt + "\n\n" + userText
 		}
-		inputItems = append(inputItems, map[string]any{
-			"role": turn.Role,
-			"content": []map[string]any{
-				{"type": partType, "text": turn.Text},
-			},
-		})
+		userContent := []map[string]any{
+			{"type": "input_text", "text": firstText},
+		}
+		if len(refImage) > 0 {
+			dataURI := "data:" + detectImageMIMEType(refImage) + ";base64," + base64.StdEncoding.EncodeToString(refImage)
+			userContent = append(userContent, map[string]any{
+				"type":      "input_image",
+				"image_url": dataURI,
+			})
+		}
+		inputItems := []map[string]any{
+			{"role": "user", "content": userContent},
+		}
+		for _, turn := range extraTurns {
+			partType := "input_text"
+			if turn.Role == "assistant" {
+				partType = "output_text"
+			}
+			inputItems = append(inputItems, map[string]any{
+				"role": turn.Role,
+				"content": []map[string]any{
+					{"type": partType, "text": turn.Text},
+				},
+			})
+		}
+		return inputItems
 	}
 
-	doReq := func(useJSONFormat, useTemp, useStream bool) (int, string, []byte, error) {
+	doReq := func(useJSONFormat, useTemp, useReasoning, useStream, foldSystem bool) (int, string, []byte, error) {
 		payload := map[string]any{
-			"model":        modelName,
-			"instructions": systemPrompt,
-			"input":        inputItems,
+			"model": modelName,
+			"input": buildInput(foldSystem),
+		}
+		if !foldSystem {
+			payload["instructions"] = systemPrompt
 		}
 		if useTemp {
 			payload["temperature"] = 0.55
+		}
+		if useReasoning && effort != "" {
+			payload["reasoning"] = map[string]string{"effort": effort}
 		}
 		if useJSONFormat {
 			payload["text"] = map[string]any{
@@ -581,31 +698,57 @@ func callOpenAIResponsesText(ctx context.Context, cfg aiConfig, modelName, syste
 
 	useJSONFormat := true
 	useTemp := true
+	useReasoning := effort != ""
 	useStream := respMode == llmRespStream
-	status, ct, bodyBytes, err := doReq(useJSONFormat, useTemp, useStream)
+	foldSystem := false
+	degraded := false
+	status, ct, bodyBytes, err := doReq(useJSONFormat, useTemp, useReasoning, useStream, foldSystem)
 	if err != nil {
 		return "", err
 	}
-	for retries := 0; retries < 3; retries++ {
+	for retries := 0; retries < 4; retries++ {
 		if status >= 200 && status < 300 {
+			break
+		}
+		if status != http.StatusBadRequest && status != http.StatusUnprocessableEntity {
 			break
 		}
 		low := strings.ToLower(string(bodyBytes))
 		changed := false
-		if useJSONFormat && (status == http.StatusBadRequest || status == http.StatusUnprocessableEntity) && (strings.Contains(low, "text") || strings.Contains(low, "format")) {
+		if useReasoning && strings.Contains(low, "reasoning") {
+			useReasoning = false
+			changed = true
+		} else if useJSONFormat && (strings.Contains(low, "text") || strings.Contains(low, "format")) {
 			useJSONFormat = false
 			changed = true
-		} else if useTemp && (status == http.StatusBadRequest || status == http.StatusUnprocessableEntity) && strings.Contains(low, "temperature") {
+		} else if useTemp && strings.Contains(low, "temperature") {
 			useTemp = false
 			changed = true
 		} else if !useStream && respMode == llmRespAuto && looksLikeStreamRequired(status, bodyBytes) {
 			useStream = true
 			changed = true
+		} else if !foldSystem && strings.Contains(low, "instructions") {
+			foldSystem = true
+			changed = true
+		} else if checkRefImageRejection(len(refImage) > 0, status, bodyBytes) == nil && !isNonParamUpstreamError(bodyBytes) {
+			if useReasoning || useJSONFormat || useTemp {
+				useReasoning = false
+				useJSONFormat = false
+				useTemp = false
+				changed = true
+			} else if !useStream && respMode == llmRespAuto {
+				useStream = true
+				changed = true
+			} else if !foldSystem {
+				foldSystem = true
+				changed = true
+			}
 		}
 		if !changed {
 			break
 		}
-		status, ct, bodyBytes, err = doReq(useJSONFormat, useTemp, useStream)
+		degraded = true
+		status, ct, bodyBytes, err = doReq(useJSONFormat, useTemp, useReasoning, useStream, foldSystem)
 		if err != nil {
 			return "", err
 		}
@@ -614,7 +757,7 @@ func callOpenAIResponsesText(ctx context.Context, cfg aiConfig, modelName, syste
 		return "", refErr
 	}
 	if status < 200 || status >= 300 {
-		return "", upstreamHTTPError("文本模型", status, bodyBytes, cfg.LLMApiKey)
+		return "", upstreamLLMHTTPError(llmFormatOpenAIResponses, status, bodyBytes, cfg.LLMApiKey, degraded)
 	}
 	return parseLLMResponseBody(ct, bodyBytes, cfg.LLMApiKey)
 }
@@ -624,6 +767,11 @@ func callAnthropicText(ctx context.Context, cfg aiConfig, modelName, systemPromp
 	client, err := newSafeAIClientWithMode(endpoint, allowPrivate, strictPublic, cfg.Timeout)
 	if err != nil {
 		return "", err
+	}
+	effort := normalizeReasoningEffort(cfg.LLMReasoningEffort)
+	thinkingBudget, hasThinking := reasoningEffortBudget(effort, false)
+	if effort == "minimal" {
+		hasThinking = false
 	}
 
 	var firstUserContent any = userText
@@ -647,14 +795,22 @@ func callAnthropicText(ctx context.Context, cfg aiConfig, modelName, systemPromp
 		messages = append(messages, map[string]any{"role": turn.Role, "content": turn.Text})
 	}
 
-	doReq := func(useTemp, useStream bool) (int, string, []byte, error) {
+	doReq := func(useTemp, useThinking, useStream bool, maxTokens int) (int, string, []byte, error) {
 		payload := map[string]any{
 			"model":      modelName,
-			"max_tokens": 8192,
+			"max_tokens": maxTokens,
 			"system":     systemPrompt,
 			"messages":   messages,
 		}
-		if useTemp {
+		if useThinking && hasThinking {
+			if maxTokens <= thinkingBudget {
+				payload["max_tokens"] = thinkingBudget + 2048
+			}
+			payload["thinking"] = map[string]any{
+				"type":          "enabled",
+				"budget_tokens": thinkingBudget,
+			}
+		} else if useTemp {
 			payload["temperature"] = 0.55
 		}
 		if useStream {
@@ -680,25 +836,55 @@ func callAnthropicText(ctx context.Context, cfg aiConfig, modelName, systemPromp
 		return doAIRequest(ctx, client, req, limit, cfg.LLMApiKey, "文本模型请求超时，可在插件设置调高 timeout_seconds 后重试（未扣费）", "文本模型")
 	}
 
-	useTemp := true
+	useThinking := hasThinking
+	useTemp := !useThinking
 	useStream := respMode == llmRespStream
-	status, ct, bodyBytes, err := doReq(useTemp, useStream)
+	maxTokens := 8192
+	degraded := false
+	status, ct, bodyBytes, err := doReq(useTemp, useThinking, useStream, maxTokens)
 	if err != nil {
 		return "", err
 	}
-	for retries := 0; retries < 2; retries++ {
+	for retries := 0; retries < 4; retries++ {
 		if status >= 200 && status < 300 {
 			break
 		}
-		low := strings.ToLower(string(bodyBytes))
-		if useTemp && (status == http.StatusBadRequest || status == http.StatusUnprocessableEntity) && strings.Contains(low, "temperature") {
-			useTemp = false
-		} else if !useStream && respMode == llmRespAuto && looksLikeStreamRequired(status, bodyBytes) {
-			useStream = true
-		} else {
+		if status != http.StatusBadRequest && status != http.StatusUnprocessableEntity {
 			break
 		}
-		status, ct, bodyBytes, err = doReq(useTemp, useStream)
+		low := strings.ToLower(string(bodyBytes))
+		changed := false
+		if useThinking && strings.Contains(low, "thinking") {
+			useThinking = false
+			useTemp = true
+			changed = true
+		} else if useTemp && strings.Contains(low, "temperature") {
+			useTemp = false
+			changed = true
+		} else if maxTokens > 4096 && strings.Contains(low, "max_tokens") {
+			maxTokens = 4096
+			changed = true
+		} else if !useStream && respMode == llmRespAuto && looksLikeStreamRequired(status, bodyBytes) {
+			useStream = true
+			changed = true
+		} else if checkRefImageRejection(len(refImage) > 0, status, bodyBytes) == nil && !isNonParamUpstreamError(bodyBytes) {
+			if useThinking || useTemp {
+				useThinking = false
+				useTemp = false
+				changed = true
+			} else if !useStream && respMode == llmRespAuto {
+				useStream = true
+				changed = true
+			} else if maxTokens > 4096 {
+				maxTokens = 4096
+				changed = true
+			}
+		}
+		if !changed {
+			break
+		}
+		degraded = true
+		status, ct, bodyBytes, err = doReq(useTemp, useThinking, useStream, maxTokens)
 		if err != nil {
 			return "", err
 		}
@@ -707,12 +893,15 @@ func callAnthropicText(ctx context.Context, cfg aiConfig, modelName, systemPromp
 		return "", refErr
 	}
 	if status < 200 || status >= 300 {
-		return "", upstreamHTTPError("文本模型", status, bodyBytes, cfg.LLMApiKey)
+		return "", upstreamLLMHTTPError(llmFormatAnthropic, status, bodyBytes, cfg.LLMApiKey, degraded)
 	}
 	return parseLLMResponseBody(ct, bodyBytes, cfg.LLMApiKey)
 }
 
 func callGeminiText(ctx context.Context, cfg aiConfig, modelName, systemPrompt, userText string, refImage []byte, extraTurns []llmExtraTurn, respMode string, allowPrivate, strictPublic bool) (string, error) {
+	effort := normalizeReasoningEffort(cfg.LLMReasoningEffort)
+	thinkingBudget, hasThinking := reasoningEffortBudget(effort, true)
+
 	parts := []map[string]any{
 		{"text": userText},
 	}
@@ -738,24 +927,32 @@ func callGeminiText(ctx context.Context, cfg aiConfig, modelName, systemPrompt, 
 		})
 	}
 
-	doReq := func(useJSONMime, useStream bool) (int, string, []byte, error) {
+	doReq := func(useJSONMime, useTemp, useThinking, useStream bool) (int, string, []byte, error) {
 		endpoint := normalizeGeminiEndpoint(cfg.LLMApiURL, modelName, useStream)
 		client, err := newSafeAIClientWithMode(endpoint, allowPrivate, strictPublic, cfg.Timeout)
 		if err != nil {
 			return 0, "", nil, err
 		}
-		genCfg := map[string]any{
-			"temperature": 0.55,
+		genCfg := map[string]any{}
+		if useTemp {
+			genCfg["temperature"] = 0.55
 		}
 		if useJSONMime {
 			genCfg["responseMimeType"] = "application/json"
+		}
+		if useThinking && hasThinking {
+			genCfg["thinkingConfig"] = map[string]any{
+				"thinkingBudget": thinkingBudget,
+			}
 		}
 		payload := map[string]any{
 			"systemInstruction": map[string]any{
 				"parts": []map[string]string{{"text": systemPrompt}},
 			},
-			"contents":         contents,
-			"generationConfig": genCfg,
+			"contents": contents,
+		}
+		if len(genCfg) > 0 {
+			payload["generationConfig"] = genCfg
 		}
 		rawBody, _ := json.Marshal(payload)
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(rawBody))
@@ -777,26 +974,60 @@ func callGeminiText(ctx context.Context, cfg aiConfig, modelName, systemPrompt, 
 	}
 
 	useJSONMime := true
+	useTemp := true
+	useThinking := hasThinking
 	useStream := respMode == llmRespStream
-	status, ct, bodyBytes, err := doReq(useJSONMime, useStream)
+	degraded := false
+	status, ct, bodyBytes, err := doReq(useJSONMime, useTemp, useThinking, useStream)
 	if err != nil {
 		return "", err
 	}
-	if status == http.StatusBadRequest {
+	for retries := 0; retries < 3; retries++ {
+		if status >= 200 && status < 300 {
+			break
+		}
+		if status != http.StatusBadRequest && status != http.StatusUnprocessableEntity {
+			break
+		}
 		low := strings.ToLower(string(bodyBytes))
-		if strings.Contains(low, "responsemimetype") || strings.Contains(low, "response_mime_type") || strings.Contains(low, "json") {
+		changed := false
+		if useThinking && strings.Contains(low, "thinking") {
+			useThinking = false
+			changed = true
+		} else if useJSONMime && (strings.Contains(low, "responsemimetype") || strings.Contains(low, "response_mime_type") || strings.Contains(low, "json")) {
 			useJSONMime = false
-			status, ct, bodyBytes, err = doReq(useJSONMime, useStream)
-			if err != nil {
-				return "", err
+			changed = true
+		} else if useTemp && strings.Contains(low, "temperature") {
+			useTemp = false
+			changed = true
+		} else if !useStream && respMode == llmRespAuto && looksLikeStreamRequired(status, bodyBytes) {
+			useStream = true
+			changed = true
+		} else if checkRefImageRejection(len(refImage) > 0, status, bodyBytes) == nil && !isNonParamUpstreamError(bodyBytes) {
+			if useThinking || useJSONMime || useTemp {
+				useThinking = false
+				useJSONMime = false
+				useTemp = false
+				changed = true
+			} else if !useStream && respMode == llmRespAuto {
+				useStream = true
+				changed = true
 			}
+		}
+		if !changed {
+			break
+		}
+		degraded = true
+		status, ct, bodyBytes, err = doReq(useJSONMime, useTemp, useThinking, useStream)
+		if err != nil {
+			return "", err
 		}
 	}
 	if refErr := checkRefImageRejection(len(refImage) > 0, status, bodyBytes); refErr != nil {
 		return "", refErr
 	}
 	if status < 200 || status >= 300 {
-		return "", upstreamHTTPError("文本模型", status, bodyBytes, cfg.LLMApiKey)
+		return "", upstreamLLMHTTPError(llmFormatGemini, status, bodyBytes, cfg.LLMApiKey, degraded)
 	}
 	return parseLLMResponseBody(ct, bodyBytes, cfg.LLMApiKey)
 }

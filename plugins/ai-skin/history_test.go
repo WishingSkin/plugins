@@ -209,20 +209,20 @@ func makeSampleRefPNGBase64() string {
 }
 
 func TestParseAIConfigTimeoutDefaultAndClamping(t *testing.T) {
-	if got := parseAIConfig(nil).Timeout; got != 90*time.Second {
-		t.Fatalf("nil settings Timeout = %v, want 90s", got)
+	if got := parseAIConfig(nil).Timeout; got != 180*time.Second {
+		t.Fatalf("nil settings Timeout = %v, want 180s", got)
 	}
-	if got := parseAIConfig(map[string]any{"timeout_seconds": float64(0)}).Timeout; got != 90*time.Second {
-		t.Fatalf("zero timeout_seconds = %v, want 90s", got)
+	if got := parseAIConfig(map[string]any{"timeout_seconds": float64(0)}).Timeout; got != 180*time.Second {
+		t.Fatalf("zero timeout_seconds = %v, want 180s", got)
 	}
 	if got := parseAIConfig(map[string]any{"timeout_seconds": float64(5)}).Timeout; got != 15*time.Second {
 		t.Fatalf("small timeout_seconds = %v, want 15s", got)
 	}
-	if got := parseAIConfig(map[string]any{"timeout_seconds": float64(180)}).Timeout; got != 180*time.Second {
-		t.Fatalf("explicit timeout_seconds = %v, want 180s", got)
+	if got := parseAIConfig(map[string]any{"timeout_seconds": float64(240)}).Timeout; got != 240*time.Second {
+		t.Fatalf("explicit timeout_seconds = %v, want 240s", got)
 	}
-	if got := parseAIConfig(map[string]any{"timeout_seconds": float64(999)}).Timeout; got != 240*time.Second {
-		t.Fatalf("large timeout_seconds = %v, want 240s", got)
+	if got := parseAIConfig(map[string]any{"timeout_seconds": float64(999)}).Timeout; got != 300*time.Second {
+		t.Fatalf("large timeout_seconds = %v, want 300s", got)
 	}
 }
 

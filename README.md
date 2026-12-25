@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/WishingSkin/plugins/actions/workflows/ci.yml"><img src="https://github.com/WishingSkin/plugins/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://github.com/WishingSkin/plugins/actions/workflows/pages.yml"><img src="https://github.com/WishingSkin/plugins/actions/workflows/pages.yml/badge.svg" alt="Deploy Catalog Pages" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/WishingSkin/plugins" alt="License" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-KSAL--SA--1.0-blue" alt="License: KSAL-SA-1.0" /></a>
   <img src="https://img.shields.io/badge/Go-1.26-00ADD8" alt="Go 1.26" />
   <a href="https://wishingskin.github.io/plugins/catalog.json"><img src="https://img.shields.io/badge/Catalog-Online-2E8540" alt="Official Catalog" /></a>
 </p>
@@ -44,7 +44,7 @@ https://wishingskin.github.io/plugins/catalog.json
 | [render-card](plugins/render-card/README.md) | `wishingskin.render-card` | `0.2.0` | 角色渲染与玩家名片（公开头像、全身渲染图、SVG 名片与透明背景角色海报导出） |
 | [server-sync](plugins/server-sync/README.md) | `wishingskin.server-sync` | `0.1.1` | 社群与游戏服务器联动（Discord / KOOK / 通用事件推送与服务端鉴权查询） |
 | [cape-studio](plugins/cape-studio/README.md) | `wishingskin.cape-studio` | `0.1.0` | 披风与鞘翅工坊（原版 16 色旗帜 `/give` 转披风、渐变 4×4 Bayer 抖动与像素徽章导出） |
-| [ai-skin](plugins/ai-skin/README.md) | `wishingskin.ai-skin` | `0.1.0-beta.2` | AI 皮肤工坊测试版（多协议 LLM/图像与 BYOK 模型列表拉取、皮肤及披风/鞘翅生成、多草案择一投影） |
+| [ai-skin](plugins/ai-skin/README.md) | `wishingskin.ai-skin` | `0.1.0-beta.3` | AI 皮肤工坊测试版（多协议 LLM/图像与 BYOK 模型列表拉取、皮肤及披风/鞘翅生成、多草案择一投影） |
 
 ## 规划与预留路线（尚未实现代码）
 
@@ -90,4 +90,4 @@ go run ./tools/pack verify -file dist/<plugin>-<version>.zip -pubkey <pub>
 - **版本发布**：每个插件独立使用 `<plugin-dir>-v<semver>` 格式 Git Tag（例如 `moderation-v0.1.0`、`ai-skin-v0.1.0-beta.1`）触发 `.github/workflows/release-plugin.yml`，由仓库 Secret `WS_PLUGIN_SIGNING_KEY` 完成多平台编译、Ed25519 签名、Release 发布与 `catalog/catalog.json` 更新。版本号含 `-` 时自动标记为 Pre-release。
 - **参与贡献**：提 Issue 或 PR 前请阅读 [贡献指南](CONTRIBUTING.md)；宿主相关 Bug 请前往 [WishingSkin/WishingSkin](https://github.com/WishingSkin/WishingSkin) 提交。
 - **安全反馈**：发现插件权限越界、SSRF 或签名验证漏洞，请通过 [SECURITY.md](SECURITY.md) 中的私密渠道上报。
-- **许可证**：采用 [MIT 许可证](LICENSE)。
+- **授权协议**：本仓库插件源码采用 **[KSAL-SA-1.0](./LICENSE)**（`LicenseRef-Kyanetwork-SAL-SA-1.0`，非 OSI 开源的强回馈源码可用协议；法律效力以英文版 `LICENSE` 为准）。个人、学习、非盈利及组织内部自用免费；修改后再分发或对外部署网络服务须按 `KSAL-SA-1.0` 公开源码；直接商用、闭源豁免与品牌资产授权见 [`COMMERCIAL.md`](./COMMERCIAL.md)、[`ASSET-POLICY.md`](./ASSET-POLICY.md) 与 [`NOTICE`](./NOTICE)（联系 **service@kyanet.work**）。此前已发布的插件历史版本维持原 MIT 授权不可撤销。

@@ -3,7 +3,7 @@
     "id": "wishingskin.ai-skin",
     "name": "AI 皮肤工坊（测试版）",
     "description": "【测试版】通过自然语言描述生成标准 64×64 Minecraft 皮肤与 64×32~256×128 披风/鞘翅，支持模型列表拉取、多草案择一投影、纯文本 D2-Strict 与云端 B2-v2。",
-    "version": "0.1.0-beta.2",
+    "version": "0.1.0-beta.3",
     "settingsNamespace": "wishingskin.ai-skin",
     "migrationVersion": 0,
     "permissions": [
@@ -85,6 +85,21 @@
           { "value": "auto", "label": "自动适配（优先 JSON，必要时回退流式）" },
           { "value": "sync", "label": "标准非流式 JSON" },
           { "value": "stream", "label": "强制 SSE 流式读取" }
+        ]
+      },
+      {
+        "key": "llm_reasoning_effort",
+        "label": "文本模型推理强度",
+        "type": "text",
+        "default": "auto",
+        "description": "可选：控制支持推理强度的模型思考深度（如 GPT-5/6、DeepSeek、o 系列等）；默认自动不传以保持最大兼容，遇上游拒绝将自动剥离重试",
+        "options": [
+          { "value": "auto", "label": "自动（不传，推荐）" },
+          { "value": "none", "label": "关闭思考 (none)" },
+          { "value": "minimal", "label": "极低 (minimal)" },
+          { "value": "low", "label": "低（推荐省时省费）" },
+          { "value": "medium", "label": "中（均衡）" },
+          { "value": "high", "label": "高 (high)" }
         ]
       },
       {
@@ -201,8 +216,8 @@
         "key": "timeout_seconds",
         "label": "单次 AI 任务超时秒数",
         "type": "number",
-        "default": 90,
-        "description": "有效范围 15 至 240 秒，留空或 0 时使用默认 90 秒"
+        "default": 180,
+        "description": "有效范围 15 至 300 秒（推理模型建议 120–240 秒），留空或 0 时使用默认 180 秒"
       },
       {
         "key": "allow_byok",

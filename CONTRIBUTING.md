@@ -33,3 +33,27 @@ go run ./tools/pack pack -dir plugins/<plugin> -out dist
 - **插件内部 Bug 或建议**：在本仓库 [Issues](https://github.com/WishingSkin/plugins/issues/new/choose) 选择对应模板提交。
 - **宿主功能、登录认证或皮肤站本体问题**：提交至 [WishingSkin/WishingSkin](https://github.com/WishingSkin/WishingSkin/issues)。
 - **安全问题**：严格通过 [SECURITY.md](SECURITY.md) 私密上报，不在公开 Issue 中披露细节。
+
+## 贡献者授权声明（轻量“提交即同意”）
+
+> 以下中文说明便于快速阅读；如存在歧义，以下方英文条款为准。
+
+### English — Contributor License Grant
+
+By submitting a pull request, patch, documentation update, or other contribution ("Contribution") to this repository, You represent and agree that:
+
+1. **Right to Submit**: You have the legal right and authority to submit the Contribution (either as the original author or with explicit permission from the rights holder / your employer). Your Contribution does not knowingly infringe third-party intellectual property rights or introduce incompatible third-party licenses.
+2. **Project License Grant**: Your Contribution is submitted under the terms of this repository's current license (`KSAL-SA-1.0`).
+3. **Maintainer Dual-Licensing & Relicensing Grant**: You grant the project maintainer, **Kyan (Kyanetwork)**, a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable, sublicensable copyright and patent license to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense, and distribute Your Contribution (and derivative works) under:
+   - the repository's current license (`KSAL-SA-1.0`),
+   - any future license version adopted by the maintainer for future releases of the project (including OSI-approved open-source licenses or Kyanetwork License Suite updates), and
+   - separate commercial license agreements offered by the maintainer.
+4. **Retention of Your Rights**: You retain full ownership and copyright of Your own Contribution and remain free to use it elsewhere as you wish.
+5. **No Obligation to Merge**: Submitting a Contribution does not obligate the maintainer to accept or merge it.
+6. **AI-Generated or Third-Party Snippets**: If a substantial portion of Your Contribution comes from third-party code or generated snippets with unclear provenance, please disclose that clearly in the PR description.
+
+If you are submitting on behalf of an employer or have questions about these terms, please contact **service@kyanet.work** before opening the PR.
+
+### 中文说明
+
+向本仓库提交 Pull Request、补丁、文档更新或其他贡献时，即表示你承诺拥有提交权限、同意按当前根目录 `LICENSE`（`KSAL-SA-1.0`）发布，并授予维护者 **清安（`Kyan / Kyanetwork`）** 永久、全球、非独占、免费、不可撤销且可转授权的许可，用于当前版本、未来新版本协议调整及独立商业双授权。你仍完整保留自身贡献的著作权。如有雇主授权或条款疑问，请在提 PR 前联系 **service@kyanet.work**。
