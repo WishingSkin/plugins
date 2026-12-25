@@ -15,14 +15,13 @@ import (
 	"io"
 	"math"
 	"mime/multipart"
-	"net"
 	"net/http"
 	"net/url"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/WishingSkin/plugins/shared/airelay"
 	"github.com/WishingSkin/plugins/shared/skinpng"
 	sdk "github.com/WishingSkin/WishingSkin/pkg/plugin"
 )
@@ -35,22 +34,15 @@ const (
 // allowEditorBYOKLoopbackForTest may be enabled only inside package unit tests for httptest.
 var allowEditorBYOKLoopbackForTest bool
 
-var (
-	editorTransportPublic       = newEditorSafeTransport(false, false)
-	editorTransportPrivate      = newEditorSafeTransport(true, false)
-	editorTransportStrictPublic = newEditorSafeTransport(false, true)
-)
-
-var reEditorVersionSeg = regexp.MustCompile(`^v\d+(?:alpha|beta|\.\d+)*$`)
-
 type editorAIConfig struct {
-	APIURL       string
-	APIKey       string
-	Model        string
-	APIFormat    string
-	AllowBYOK    bool
-	AllowPrivate bool
-	BYOKActive   bool
+	APIURL          string
+	APIKey          string
+	Model           string
+	APIFormat       string
+	ReasoningEffort string
+	AllowBYOK       bool
+	AllowPrivate    bool
+	BYOKActive      bool
 }
 
 func parseEditorAIConfig(settings map[string]any) editorAIConfig {
@@ -70,6 +62,7 @@ func parseEditorAIConfig(settings map[string]any) editorAIConfig {
 	cfg.APIURL = str("ai_api_url")
 	cfg.APIKey = str("ai_api_key")
 	cfg.Model = str("ai_model")
+	cfg.ReasoningEffort = airelay.NormalizeReasoningEffort(str("ai_reasoning_effort"))
 	if f := normalizeEditorAPIFormat(str("ai_api_format")); f != "" {
 		cfg.APIFormat = f
 	}
@@ -109,142 +102,25 @@ func resolveEditorAPIFormat(configured, rawURL string) string {
 	}
 }
 
-func isForbiddenEditorIP(ip net.IP) bool {
-	return ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified()
+func editorClientOptions(allowPrivate, strictPublic bool, timeout time.Duration) airelay.ClientOptions {
+	return airelay.ClientOptions{
+		AllowPrivate:         allowPrivate,
+		StrictPublicHTTPS:    strictPublic,
+		AllowLoopbackForTest: allowEditorBYOKLoopbackForTest,
+		Timeout:              timeout,
+	}
 }
 
 func validateEditorTargetURL(rawURL string, allowPrivate, strictPublic bool) (*url.URL, bool, error) {
-	u, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil || len(rawURL) > 2048 || u.Host == "" || u.User != nil || u.Fragment != "" {
-		return nil, false, errors.New("AI 接口地址无效")
-	}
-	host := strings.ToLower(u.Hostname())
-	isLoopbackHost := host == "localhost" || host == "127.0.0.1" || host == "::1"
-	ipLit := net.ParseIP(host)
-	if ipLit != nil {
-		if ip4 := ipLit.To4(); ip4 != nil {
-			ipLit = ip4
-		}
-	}
-	isPrivateLit := ipLit != nil && (ipLit.IsPrivate() || ipLit.IsLoopback())
-
-	if strictPublic {
-		allowTest := allowEditorBYOKLoopbackForTest && isLoopbackHost
-		if u.Scheme == "http" {
-			if !allowTest {
-				return nil, false, errors.New("BYOK 模式仅允许公网 HTTPS 接口地址")
-			}
-		} else if u.Scheme != "https" {
-			return nil, false, errors.New("BYOK 模式仅允许公网 HTTPS 接口地址")
-		}
-		if !allowTest {
-			if isLoopbackHost {
-				return nil, false, errors.New("BYOK 模式禁止访问本机回环地址")
-			}
-			if ipLit != nil && (isForbiddenEditorIP(ipLit) || ipLit.IsLoopback() || ipLit.IsPrivate() || !ipLit.IsGlobalUnicast()) {
-				return nil, false, errors.New("BYOK 模式禁止访问内网或保留 IP")
-			}
-		}
-		return u, isLoopbackHost, nil
-	}
-
-	switch u.Scheme {
-	case "https":
-	case "http":
-		if !isLoopbackHost && !(allowPrivate && isPrivateLit) {
-			return nil, false, errors.New("仅允许 HTTPS 接口，或开启 allow_private_api 后使用局域网 HTTP")
-		}
-	default:
-		return nil, false, errors.New("不支持的接口协议，请使用 https")
-	}
-	if ipLit != nil && isForbiddenEditorIP(ipLit) {
-		return nil, false, errors.New("禁止访问链路本地或保留 IP")
-	}
-	return u, isLoopbackHost, nil
-}
-
-func newEditorSafeTransport(allowPrivate, strictPublic bool) *http.Transport {
-	dialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
-	return &http.Transport{
-		ForceAttemptHTTP2:     true,
-		MaxIdleConns:          16,
-		MaxIdleConnsPerHost:   4,
-		IdleConnTimeout:       60 * time.Second,
-		TLSHandshakeTimeout:   10 * time.Second,
-		ExpectContinueTimeout: 1 * time.Second,
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			h, p, err := net.SplitHostPort(addr)
-			if err != nil {
-				return nil, err
-			}
-			hostLower := strings.ToLower(h)
-			isLoopbackHost := hostLower == "localhost" || hostLower == "127.0.0.1" || hostLower == "::1"
-			ips, err := net.DefaultResolver.LookupIPAddr(ctx, h)
-			if err != nil || len(ips) == 0 {
-				return nil, errors.New("无法解析接口域名")
-			}
-			for _, ipAddr := range ips {
-				ip := ipAddr.IP
-				if ip4 := ip.To4(); ip4 != nil {
-					ip = ip4
-				}
-				if isForbiddenEditorIP(ip) {
-					return nil, errors.New("目标地址解析到保留网段")
-				}
-				if strictPublic {
-					if allowEditorBYOKLoopbackForTest && isLoopbackHost {
-						if !ip.IsLoopback() {
-							return nil, errors.New("回环域名解析异常")
-						}
-						continue
-					}
-					if ip.IsLoopback() || ip.IsPrivate() || !ip.IsGlobalUnicast() {
-						return nil, errors.New("BYOK 模式禁止访问内网或回环地址")
-					}
-					continue
-				}
-				if isLoopbackHost {
-					if !ip.IsLoopback() {
-						return nil, errors.New("回环域名解析异常")
-					}
-				} else if (ip.IsLoopback() || ip.IsPrivate()) && !allowPrivate {
-					return nil, errors.New("默认禁止访问内网 IP")
-				}
-			}
-			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), p))
-		},
-	}
+	return airelay.ValidateTargetURL(rawURL, editorClientOptions(allowPrivate, strictPublic, redrawTimeout))
 }
 
 func newEditorSafeClient(rawURL string, allowPrivate, strictPublic bool, timeout time.Duration) (*http.Client, error) {
-	if _, _, err := validateEditorTargetURL(rawURL, allowPrivate, strictPublic); err != nil {
-		return nil, err
-	}
-	tr := editorTransportPublic
-	if strictPublic {
-		tr = editorTransportStrictPublic
-	} else if allowPrivate {
-		tr = editorTransportPrivate
-	}
-	return &http.Client{
-		Timeout:   timeout,
-		Transport: tr,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}, nil
+	return airelay.NewSafeClient(rawURL, editorClientOptions(allowPrivate, strictPublic, timeout))
 }
 
 func redactEditorSecret(msg string, secrets ...string) string {
-	out := msg
-	for _, s := range secrets {
-		s = strings.TrimSpace(s)
-		if s == "" {
-			continue
-		}
-		out = strings.ReplaceAll(out, s, "[REDACTED]")
-	}
-	return out
+	return airelay.RedactSecret(msg, secrets...)
 }
 
 func routeAIConfig(req sdk.RuntimeRequest) sdk.RuntimeResponse {
@@ -253,10 +129,12 @@ func routeAIConfig(req sdk.RuntimeRequest) sdk.RuntimeResponse {
 	return sdk.RuntimeResponse{
 		Status: 200,
 		Body: mustJSON(map[string]any{
-			"configured":   configured,
-			"allowByok":    cfg.AllowBYOK,
-			"defaultModel": cfg.Model,
-			"apiFormat":    cfg.APIFormat,
+			"configured":      configured,
+			"allowByok":       cfg.AllowBYOK,
+			"defaultModel":    cfg.Model,
+			"apiFormat":       cfg.APIFormat,
+			"reasoningEffort": cfg.ReasoningEffort,
+			"presets":         airelay.Presets(),
 		}),
 	}
 }
@@ -269,11 +147,12 @@ type redrawRect struct {
 }
 
 type redrawBYOK struct {
-	Enabled   bool   `json:"enabled"`
-	APIURL    string `json:"apiUrl"`
-	APIKey    string `json:"apiKey"`
-	Model     string `json:"model"`
-	APIFormat string `json:"apiFormat"`
+	Enabled         bool   `json:"enabled"`
+	APIURL          string `json:"apiUrl"`
+	APIKey          string `json:"apiKey"`
+	Model           string `json:"model"`
+	APIFormat       string `json:"apiFormat"`
+	ReasoningEffort string `json:"reasoningEffort"`
 }
 
 func routeAIRedraw(ctx context.Context, req sdk.RuntimeRequest) sdk.RuntimeResponse {
@@ -348,6 +227,7 @@ func routeAIRedraw(ctx context.Context, req sdk.RuntimeRequest) sdk.RuntimeRespo
 		cfg.APIKey = apiKey
 		cfg.Model = strings.TrimSpace(body.BYOK.Model)
 		cfg.APIFormat = normalizeEditorAPIFormat(body.BYOK.APIFormat)
+		cfg.ReasoningEffort = airelay.NormalizeReasoningEffort(body.BYOK.ReasoningEffort)
 		cfg.AllowPrivate = false
 		cfg.BYOKActive = true
 	} else if cfg.APIURL == "" {
@@ -452,32 +332,7 @@ func downsampleBoxMedian(src *image.NRGBA, dstW, dstH int) *image.NRGBA {
 }
 
 func normalizeEditorEndpoint(rawURL, defaultSuffix, detectSuffix string) string {
-	trimmed := strings.TrimRight(strings.TrimSpace(rawURL), "/")
-	if trimmed == "" {
-		return ""
-	}
-	u, err := url.Parse(trimmed)
-	if err != nil {
-		return trimmed
-	}
-	p := strings.TrimRight(u.Path, "/")
-	lowP := strings.ToLower(p)
-	if p == "" {
-		u.Path = defaultSuffix
-		return u.String()
-	}
-	if strings.HasSuffix(lowP, strings.ToLower(detectSuffix)) || strings.HasSuffix(lowP, "/images/generations") {
-		return trimmed
-	}
-	lastSeg := p
-	if idx := strings.LastIndexByte(p, '/'); idx >= 0 {
-		lastSeg = p[idx+1:]
-	}
-	if strings.HasSuffix(lowP, "/openai") || strings.HasSuffix(lowP, "/v1beta/openai") || reEditorVersionSeg.MatchString(lastSeg) {
-		u.Path = p + strings.TrimPrefix(defaultSuffix, "/v1")
-		return u.String()
-	}
-	return trimmed
+	return airelay.NormalizeOpenAIStyleEndpoint(rawURL, defaultSuffix, detectSuffix)
 }
 
 func callEditorUpstreamImage(ctx context.Context, cfg editorAIConfig, prompt string, patchPNG []byte) ([]byte, error) {
@@ -529,7 +384,7 @@ func callEditorUpstreamImage(ctx context.Context, cfg editorAIConfig, prompt str
 		if cfg.APIKey != "" {
 			req.Header.Set("x-goog-api-key", cfg.APIKey)
 		}
-		return execEditorImageRequest(ctx, client, req, cfg)
+		return execEditorImageRequest(ctx, client, req, cfg, format, false)
 
 	case "openai_chat_image":
 		endpoint := normalizeEditorEndpoint(cfg.APIURL, "/v1/chat/completions", "/chat/completions")
@@ -538,26 +393,45 @@ func callEditorUpstreamImage(ctx context.Context, cfg editorAIConfig, prompt str
 			return nil, err
 		}
 		dataURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(patchPNG)
-		payload := map[string]any{
-			"model": modelName,
-			"messages": []map[string]any{{
-				"role": "user",
-				"content": []map[string]any{
-					{"type": "text", "text": prompt},
-					{"type": "image_url", "image_url": map[string]string{"url": dataURI}},
-				},
-			}},
+		doChat := func(includeReasoning bool) (int, string, []byte, error) {
+			payload := map[string]any{
+				"model": modelName,
+				"messages": []map[string]any{{
+					"role": "user",
+					"content": []map[string]any{
+						{"type": "text", "text": prompt},
+						{"type": "image_url", "image_url": map[string]string{"url": dataURI}},
+					},
+				}},
+			}
+			if includeReasoning && cfg.ReasoningEffort != "" {
+				payload["reasoning_effort"] = cfg.ReasoningEffort
+			}
+			rawBody, _ := json.Marshal(payload)
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(rawBody))
+			if err != nil {
+				return 0, "", nil, err
+			}
+			req.Header.Set("Content-Type", "application/json")
+			if cfg.APIKey != "" {
+				req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+			}
+			return doEditorHTTP(client, req, cfg)
 		}
-		rawBody, _ := json.Marshal(payload)
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(rawBody))
+		useReasoning := cfg.ReasoningEffort != ""
+		degraded := false
+		status, ct, bodyBytes, err := doChat(useReasoning)
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set("Content-Type", "application/json")
-		if cfg.APIKey != "" {
-			req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+		if useReasoning && (status == http.StatusBadRequest || status == http.StatusUnprocessableEntity) && !airelay.IsNonParamUpstreamError(bodyBytes) {
+			degraded = true
+			status, ct, bodyBytes, err = doChat(false)
+			if err != nil {
+				return nil, err
+			}
 		}
-		return execEditorImageRequest(ctx, client, req, cfg)
+		return decodeEditorImageResponse(ctx, status, ct, bodyBytes, cfg, format, degraded)
 
 	default:
 		endpoint := normalizeEditorEndpoint(cfg.APIURL, "/v1/images/edits", "/images/edits")
@@ -568,54 +442,83 @@ func callEditorUpstreamImage(ctx context.Context, cfg editorAIConfig, prompt str
 		if err != nil {
 			return nil, err
 		}
-		var buf bytes.Buffer
-		mw := multipart.NewWriter(&buf)
-		_ = mw.WriteField("model", modelName)
-		_ = mw.WriteField("prompt", prompt)
-		_ = mw.WriteField("n", "1")
-		_ = mw.WriteField("size", "1024x1024")
-		part, err := mw.CreateFormFile("image", "region.png")
-		if err != nil {
-			return nil, err
-		}
-		_, _ = part.Write(patchPNG)
-		_ = mw.Close()
+		doEdit := func(includeSize bool) (int, string, []byte, error) {
+			var buf bytes.Buffer
+			mw := multipart.NewWriter(&buf)
+			_ = mw.WriteField("model", modelName)
+			_ = mw.WriteField("prompt", prompt)
+			_ = mw.WriteField("n", "1")
+			if includeSize {
+				_ = mw.WriteField("size", "1024x1024")
+			}
+			part, err := mw.CreateFormFile("image", "region.png")
+			if err != nil {
+				return 0, "", nil, err
+			}
+			_, _ = part.Write(patchPNG)
+			_ = mw.Close()
 
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &buf)
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &buf)
+			if err != nil {
+				return 0, "", nil, err
+			}
+			req.Header.Set("Content-Type", mw.FormDataContentType())
+			if cfg.APIKey != "" {
+				req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+			}
+			return doEditorHTTP(client, req, cfg)
+		}
+		degraded := false
+		status, ct, bodyBytes, err := doEdit(true)
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set("Content-Type", mw.FormDataContentType())
-		if cfg.APIKey != "" {
-			req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+		if (status == http.StatusBadRequest || status == http.StatusUnprocessableEntity) && !airelay.IsNonParamUpstreamError(bodyBytes) {
+			degraded = true
+			status, ct, bodyBytes, err = doEdit(false)
+			if err != nil {
+				return nil, err
+			}
 		}
-		return execEditorImageRequest(ctx, client, req, cfg)
+		return decodeEditorImageResponse(ctx, status, ct, bodyBytes, cfg, format, degraded)
 	}
 }
 
-func execEditorImageRequest(ctx context.Context, client *http.Client, req *http.Request, cfg editorAIConfig) ([]byte, error) {
+func doEditorHTTP(client *http.Client, req *http.Request, cfg editorAIConfig) (int, string, []byte, error) {
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("AI 重绘请求失败: %s", redactEditorSecret(err.Error(), cfg.APIKey))
+		return 0, "", nil, fmt.Errorf("AI 重绘请求失败: %s", redactEditorSecret(err.Error(), cfg.APIKey))
 	}
 	defer resp.Body.Close()
 
 	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxRedrawUpstreamBytes))
 	if err != nil {
-		return nil, fmt.Errorf("读取 AI 响应失败: %s", redactEditorSecret(err.Error(), cfg.APIKey))
+		return resp.StatusCode, "", nil, fmt.Errorf("读取 AI 响应失败: %s", redactEditorSecret(err.Error(), cfg.APIKey))
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("上游图像接口返回 HTTP %d: %s", resp.StatusCode, redactEditorSecret(string(bodyBytes[:min(240, len(bodyBytes))]), cfg.APIKey))
+	return resp.StatusCode, resp.Header.Get("Content-Type"), bodyBytes, nil
+}
+
+func execEditorImageRequest(ctx context.Context, client *http.Client, req *http.Request, cfg editorAIConfig, format string, degraded bool) ([]byte, error) {
+	status, ct, bodyBytes, err := doEditorHTTP(client, req, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return decodeEditorImageResponse(ctx, status, ct, bodyBytes, cfg, format, degraded)
+}
+
+func decodeEditorImageResponse(ctx context.Context, status int, contentType string, bodyBytes []byte, cfg editorAIConfig, format string, degraded bool) ([]byte, error) {
+	if status < 200 || status >= 300 {
+		return nil, airelay.FormatUpstreamHTTPError("图像重绘模型", format, status, bodyBytes, cfg.APIKey, degraded)
 	}
 
-	ct := strings.ToLower(resp.Header.Get("Content-Type"))
+	ct := strings.ToLower(contentType)
 	if strings.HasPrefix(ct, "image/") {
 		return bodyBytes, nil
 	}
 
-	b64, imgURL := extractImagePayloadFromJSON(bodyBytes)
+	b64, imgURL := airelay.ExtractImagePayloadFromJSON(bodyBytes)
 	if b64 != "" {
-		raw, decErr := base64.StdEncoding.DecodeString(stripEditorDataURL(b64))
+		raw, decErr := base64.StdEncoding.DecodeString(airelay.StripDataURL(b64))
 		if decErr == nil {
 			return raw, nil
 		}
@@ -641,50 +544,4 @@ func execEditorImageRequest(ctx context.Context, client *http.Client, req *http.
 		return raw, nil
 	}
 	return nil, errors.New("上游响应未包含可用图像数据")
-}
-
-func stripEditorDataURL(s string) string {
-	s = strings.TrimSpace(s)
-	if idx := strings.Index(s, "base64,"); idx >= 0 {
-		return s[idx+7:]
-	}
-	return s
-}
-
-func extractImagePayloadFromJSON(raw []byte) (string, string) {
-	var parsed any
-	if json.Unmarshal(raw, &parsed) != nil {
-		return "", ""
-	}
-	var walk func(v any) (string, string)
-	walk = func(v any) (string, string) {
-		switch node := v.(type) {
-		case map[string]any:
-			if b64, ok := node["b64_json"].(string); ok && b64 != "" {
-				return b64, ""
-			}
-			if b64, ok := node["data"].(string); ok && len(b64) > 64 {
-				return b64, ""
-			}
-			if u, ok := node["url"].(string); ok && strings.HasPrefix(u, "http") {
-				return "", u
-			}
-			if u, ok := node["url"].(string); ok && strings.HasPrefix(u, "data:image/") {
-				return u, ""
-			}
-			for _, val := range node {
-				if b, u := walk(val); b != "" || u != "" {
-					return b, u
-				}
-			}
-		case []any:
-			for _, item := range node {
-				if b, u := walk(item); b != "" || u != "" {
-					return b, u
-				}
-			}
-		}
-		return "", ""
-	}
-	return walk(parsed)
 }

@@ -3,7 +3,7 @@
     "id": "wishingskin.skin-editor",
     "name": "在线皮肤编辑器",
     "description": "提供带 UV 分区标注网格、对称绘制与实时预览的 64×64 Minecraft 皮肤与 64×32 披风工作台，支持框选 AI 局部重绘、色板聚类与动作预览。",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "settingsNamespace": "wishingskin.skin-editor",
     "migrationVersion": 0,
     "permissions": ["routes.user", "user.frontend"],
@@ -38,6 +38,21 @@
           { "value": "openai_images", "label": "OpenAI Images (/images/edits)" },
           { "value": "openai_chat_image", "label": "OpenAI Chat 多模态生图" },
           { "value": "gemini", "label": "Google Gemini 原生" }
+        ]
+      },
+      {
+        "key": "ai_reasoning_effort",
+        "label": "AI 推理强度（可选）",
+        "type": "text",
+        "default": "auto",
+        "description": "仅对支持 reasoning_effort 的多模态 Chat 接口生效，遇上游拒绝将自动剥离重试",
+        "options": [
+          { "value": "auto", "label": "自动（不传，推荐）" },
+          { "value": "none", "label": "关闭思考 (none)" },
+          { "value": "minimal", "label": "极低 (minimal)" },
+          { "value": "low", "label": "低 (low)" },
+          { "value": "medium", "label": "中 (medium)" },
+          { "value": "high", "label": "高 (high)" }
         ]
       },
       {

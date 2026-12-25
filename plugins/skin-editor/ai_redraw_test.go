@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/WishingSkin/plugins/shared/skinpng"
@@ -199,5 +200,94 @@ func TestAIRedrawStrictMaskPreservationAndSSRF(t *testing.T) {
 	}()
 	if strings.Contains(string(failResp.Body), "sk-editor-byok-secret") {
 		t.Fatalf("BYOK secret leaked in error: %s", failResp.Body)
+	}
+}
+
+func TestAIConfigPresetsAndSanitized400SizeFallback(t *testing.T) {
+	cfgResp := routeAIConfig(sdk.RuntimeRequest{
+		Settings: map[string]any{
+			"ai_api_url":          "https://api.example/v1/images/edits",
+			"ai_reasoning_effort": "low",
+		},
+	})
+	var cfgBody struct {
+		ReasoningEffort string           `json:"reasoningEffort"`
+		Presets         []map[string]any `json:"presets"`
+	}
+	if err := json.Unmarshal(cfgResp.Body, &cfgBody); err != nil {
+		t.Fatal(err)
+	}
+	if cfgBody.ReasoningEffort != "low" || len(cfgBody.Presets) != 3 {
+		t.Fatalf("expected reasoningEffort=low and 3 presets, got %+v", cfgBody)
+	}
+
+	allowEditorBYOKLoopbackForTest = true
+	defer func() { allowEditorBYOKLoopbackForTest = false }()
+
+	var calls atomic.Int32
+	green := image.NewNRGBA(image.Rect(0, 0, 16, 16))
+	for y := range 16 {
+		for x := range 16 {
+			green.SetNRGBA(x, y, color.NRGBA{0, 200, 60, 255})
+		}
+	}
+	greenPNG, _ := skinpng.EncodePNG(green)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := calls.Add(1)
+		if err := r.ParseMultipartForm(4 << 20); err != nil {
+			w.WriteHeader(500)
+			return
+		}
+		if n == 1 {
+			if r.FormValue("size") != "1024x1024" {
+				t.Errorf("expected initial call to carry size=1024x1024, got %q", r.FormValue("size"))
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"message":"上游拒绝了本次请求：请求参数不被接受"}}`))
+			return
+		}
+		if r.FormValue("size") != "" {
+			t.Errorf("expected retry call to drop size, got %q", r.FormValue("size"))
+		}
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(greenPNG)
+	}))
+	defer srv.Close()
+
+	src := buildMannequinTemplate(false)
+	srcPNG, _ := skinpng.EncodePNG(src)
+	reqBody, _ := json.Marshal(map[string]any{
+		"kind":      "skin",
+		"pngBase64": base64.StdEncoding.EncodeToString(srcPNG),
+		"rect":      redrawRect{X: 8, Y: 8, W: 4, H: 4},
+		"prompt":    "改为亮绿色",
+		"byok": map[string]any{
+			"enabled":   true,
+			"apiUrl":    srv.URL + "/v1/images/edits",
+			"apiKey":    "sk-test-fallback",
+			"apiFormat": "openai_images",
+		},
+	})
+	resp := routeAIRedraw(context.Background(), sdk.RuntimeRequest{
+		Principal: sdk.Principal{ID: 9},
+		Settings:  map[string]any{"allow_byok": true},
+		Body:      reqBody,
+	})
+	if resp.Status != 200 || calls.Load() != 2 {
+		t.Fatalf("expected 200 with 2 calls, got status=%d calls=%d body=%s", resp.Status, calls.Load(), string(resp.Body))
+	}
+	var out struct {
+		PNGBase64 string `json:"pngBase64"`
+	}
+	_ = json.Unmarshal(resp.Body, &out)
+	rawOut, _ := base64.StdEncoding.DecodeString(out.PNGBase64)
+	dst, _ := skinpng.DecodePNG(rawOut)
+	if dst.NRGBAAt(9, 9).G < 180 {
+		t.Fatalf("expected redrawn pixel to turn green, got %+v", dst.NRGBAAt(9, 9))
+	}
+	if dst.NRGBAAt(0, 0) != src.NRGBAAt(0, 0) {
+		t.Fatalf("expected outside pixel untouched")
 	}
 }

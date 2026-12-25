@@ -33,6 +33,7 @@ import (
 const (
 	maxPackageBytes      = 128 << 20
 	maxUserFrontendBytes = 2 << 20
+	maxThemeArchiveBytes = 16 << 20
 	maxPackageEntries    = 256
 	maxCatalogEntries    = 100
 	signatureFile        = "plugin.sig"
@@ -61,6 +62,7 @@ var (
 		"hooks",
 		"hooks.image",
 		"user.frontend",
+		"themes",
 		"host.public.read",
 		"host.textures.read",
 		"host.textures.write",
@@ -69,7 +71,15 @@ var (
 		"host.users.read",
 		"host.points.read",
 		"host.points.spend",
+		"host.points.checkin",
 	)
+	builtInThemeIDs = []string{
+		"default",
+		"plains", "snowy", "jungle", "desert", "cherry",
+		"nether", "end", "deep_dark",
+		"mc_official", "mc_wiki",
+		"nord", "paper", "high_contrast",
+	}
 	validHooks            = []string{"text.check", "texture.upload.check"}
 	versionPattern        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
 	routePathPattern      = regexp.MustCompile(`^/(?:[A-Za-z0-9._~-]+/)*[A-Za-z0-9._~-]*$`)
@@ -89,26 +99,33 @@ type Migration struct {
 	Postgres []string `json:"postgres"`
 }
 
+type ThemeContribution struct {
+	ID   string `json:"id"`
+	Path string `json:"path"`
+}
+
 type SourceManifest struct {
-	Manifest      sdk.Manifest       `json:"manifest"`
-	Protocol      int                `json:"protocol"`
-	Main          string             `json:"main,omitempty"`
-	Routes        []Route            `json:"routes"`
-	Frontend      string             `json:"frontend,omitempty"`
-	UserFrontends []sdk.UserFrontend `json:"userFrontends,omitempty"`
-	Hooks         []string           `json:"hooks,omitempty"`
-	Migrations    []Migration        `json:"migrations,omitempty"`
+	Manifest      sdk.Manifest        `json:"manifest"`
+	Protocol      int                 `json:"protocol"`
+	Main          string              `json:"main,omitempty"`
+	Routes        []Route             `json:"routes"`
+	Frontend      string              `json:"frontend,omitempty"`
+	UserFrontends []sdk.UserFrontend  `json:"userFrontends,omitempty"`
+	Themes        []ThemeContribution `json:"themes,omitempty"`
+	Hooks         []string            `json:"hooks,omitempty"`
+	Migrations    []Migration         `json:"migrations,omitempty"`
 }
 
 type PackageManifest struct {
-	Manifest      sdk.Manifest       `json:"manifest"`
-	Protocol      int                `json:"protocol"`
-	Executables   map[string]string  `json:"executables"`
-	Routes        []Route            `json:"routes"`
-	Frontend      string             `json:"frontend,omitempty"`
-	UserFrontends []sdk.UserFrontend `json:"userFrontends,omitempty"`
-	Hooks         []string           `json:"hooks,omitempty"`
-	Migrations    []Migration        `json:"migrations,omitempty"`
+	Manifest      sdk.Manifest        `json:"manifest"`
+	Protocol      int                 `json:"protocol"`
+	Executables   map[string]string   `json:"executables"`
+	Routes        []Route             `json:"routes"`
+	Frontend      string              `json:"frontend,omitempty"`
+	UserFrontends []sdk.UserFrontend  `json:"userFrontends,omitempty"`
+	Themes        []ThemeContribution `json:"themes,omitempty"`
+	Hooks         []string            `json:"hooks,omitempty"`
+	Migrations    []Migration         `json:"migrations,omitempty"`
 }
 
 type PackOptions struct {
@@ -332,6 +349,7 @@ func packPluginWithOptions(ctx context.Context, pluginDir, outDir string, target
 		Routes:        src.Routes,
 		Frontend:      src.Frontend,
 		UserFrontends: src.UserFrontends,
+		Themes:        src.Themes,
 		Hooks:         src.Hooks,
 		Migrations:    src.Migrations,
 	}
@@ -409,6 +427,44 @@ func packPluginWithOptions(ctx context.Context, pluginDir, outDir string, target
 			return PackResult{}, fmt.Errorf("user frontend %q exceeds 2 MiB", uf.Path)
 		}
 		if err := addItem(uf.Path, 0o644, ufBytes); err != nil {
+			return PackResult{}, err
+		}
+	}
+
+	seenThemeAssets := map[string]bool{}
+	for _, th := range src.Themes {
+		if th.Path == "plugin.json" || th.Path == signatureFile || strings.HasPrefix(th.Path, "bin/") {
+			return PackResult{}, fmt.Errorf("theme path %q conflicts with reserved entry", th.Path)
+		}
+		if seenThemeAssets[th.Path] {
+			continue
+		}
+		seenThemeAssets[th.Path] = true
+		if addedPaths[th.Path] {
+			continue
+		}
+		themeBytes, err := os.ReadFile(filepath.Join(absDir, filepath.FromSlash(th.Path)))
+		if err != nil {
+			return PackResult{}, fmt.Errorf("read theme archive %q: %w", th.Path, err)
+		}
+		if len(themeBytes) > maxThemeArchiveBytes {
+			return PackResult{}, fmt.Errorf("theme archive %q exceeds 16 MiB", th.Path)
+		}
+		tzr, err := zip.NewReader(bytes.NewReader(themeBytes), int64(len(themeBytes)))
+		if err != nil {
+			return PackResult{}, fmt.Errorf("theme archive %q is not a valid zip: %w", th.Path, err)
+		}
+		hasThemeJSON := false
+		for _, f := range tzr.File {
+			if f.Name == "theme.json" {
+				hasThemeJSON = true
+				break
+			}
+		}
+		if !hasThemeJSON {
+			return PackResult{}, fmt.Errorf("theme archive %q missing theme.json", th.Path)
+		}
+		if err := addItem(th.Path, 0o644, themeBytes); err != nil {
 			return PackResult{}, err
 		}
 	}
@@ -686,8 +742,8 @@ func validateSourceManifest(src SourceManifest) error {
 		}
 		seenPerms[p] = true
 	}
-	if src.Protocol == 1 && (len(src.Hooks) > 0 || len(src.UserFrontends) > 0) {
-		return errors.New("hooks and userFrontends require protocol 2")
+	if src.Protocol == 1 && (len(src.Hooks) > 0 || len(src.UserFrontends) > 0 || len(src.Themes) > 0) {
+		return errors.New("hooks, userFrontends and themes require protocol 2")
 	}
 	need := func(perm string, used bool) error {
 		if used && !seenPerms[perm] {
@@ -726,6 +782,7 @@ func validateSourceManifest(src SourceManifest) error {
 		{"database", len(src.Migrations) > 0},
 		{"hooks", len(src.Hooks) > 0 || seenPerms["hooks.image"]},
 		{"user.frontend", len(src.UserFrontends) > 0},
+		{"themes", len(src.Themes) > 0},
 	} {
 		if err := need(check.perm, check.used); err != nil {
 			return err
@@ -772,6 +829,25 @@ func validateSourceManifest(src SourceManifest) error {
 				seenKinds[kind] = true
 			}
 		}
+	}
+	if len(src.Themes) > 8 {
+		return errors.New("too many theme contributions")
+	}
+	seenThemes := map[string]bool{}
+	for _, th := range src.Themes {
+		if !userFrontendIDPattern.MatchString(th.ID) || len(th.ID) < 3 || len(th.ID) > 64 || seenThemes[th.ID] {
+			return fmt.Errorf("invalid or duplicate theme contribution id %q", th.ID)
+		}
+		if slices.Contains(builtInThemeIDs, th.ID) {
+			return fmt.Errorf("theme id %q collides with built-in theme", th.ID)
+		}
+		if strings.HasPrefix(th.ID, "wishingskin.") && !strings.HasPrefix(src.Manifest.ID, "wishingskin.") {
+			return fmt.Errorf("reserved official theme id %q", th.ID)
+		}
+		if !safeRelPath(th.Path) || !strings.HasSuffix(th.Path, ".wstheme.zip") {
+			return fmt.Errorf("invalid theme archive path %q", th.Path)
+		}
+		seenThemes[th.ID] = true
 	}
 	if src.Frontend != "" && !safeRelPath(src.Frontend) {
 		return fmt.Errorf("invalid frontend path %q", src.Frontend)

@@ -369,3 +369,89 @@ func TestAllRepoPluginManifestsValid(t *testing.T) {
 		}
 	}
 }
+
+func TestPackPluginThemeContributionValidationAndPackaging(t *testing.T) {
+	fakeBuilder := func(_ context.Context, _, _, goos, goarch, outPath string) error {
+		return os.WriteFile(outPath, []byte("theme-"+goos+"-"+goarch), 0o755)
+	}
+	writeThemeZip := func(path string, includeThemeJSON bool) {
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		if includeThemeJSON {
+			w, _ := zw.Create("theme.json")
+			_, _ = w.Write([]byte(`{"id":"sunset_vibes","name":"Sunset Vibes","version":"1.0.0"}`))
+		}
+		_ = zw.Close()
+		if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	root := t.TempDir()
+	// Reject built-in theme collision.
+	badDir := filepath.Join(root, "bad-theme")
+	_ = os.MkdirAll(badDir, 0o755)
+	writeThemeZip(filepath.Join(badDir, "plains.wstheme.zip"), true)
+	_ = os.WriteFile(filepath.Join(badDir, "manifest.json"), []byte(`{
+  "manifest": {"id": "community.badtheme", "version": "0.1.0", "settingsNamespace": "community.badtheme", "permissions": ["themes"]},
+  "protocol": 2,
+  "themes": [{"id": "plains", "path": "plains.wstheme.zip"}]
+}`), 0o644)
+	if _, err := packPlugin(context.Background(), badDir, filepath.Join(root, "dist"), []string{"linux/amd64"}, fakeBuilder); err == nil {
+		t.Fatal("expected built-in theme collision to fail")
+	}
+
+	// Reject reserved official theme id from community plugin.
+	resDir := filepath.Join(root, "reserved-theme")
+	_ = os.MkdirAll(resDir, 0o755)
+	writeThemeZip(filepath.Join(resDir, "t.wstheme.zip"), true)
+	_ = os.WriteFile(filepath.Join(resDir, "manifest.json"), []byte(`{
+  "manifest": {"id": "community.spoof", "version": "0.1.0", "settingsNamespace": "community.spoof", "permissions": ["themes"]},
+  "protocol": 2,
+  "themes": [{"id": "wishingskin.fake", "path": "t.wstheme.zip"}]
+}`), 0o644)
+	if _, err := packPlugin(context.Background(), resDir, filepath.Join(root, "dist"), []string{"linux/amd64"}, fakeBuilder); err == nil {
+		t.Fatal("expected reserved official theme id to fail for community plugin")
+	}
+
+	// Reject theme archive missing theme.json.
+	missDir := filepath.Join(root, "miss-theme")
+	_ = os.MkdirAll(missDir, 0o755)
+	writeThemeZip(filepath.Join(missDir, "sunset.wstheme.zip"), false)
+	_ = os.WriteFile(filepath.Join(missDir, "manifest.json"), []byte(`{
+  "manifest": {"id": "community.miss", "version": "0.1.0", "settingsNamespace": "community.miss", "permissions": ["themes"]},
+  "protocol": 2,
+  "themes": [{"id": "sunset_vibes", "path": "sunset.wstheme.zip"}]
+}`), 0o644)
+	if _, err := packPlugin(context.Background(), missDir, filepath.Join(root, "dist"), []string{"linux/amd64"}, fakeBuilder); err == nil {
+		t.Fatal("expected missing theme.json to fail")
+	}
+
+	// Valid theme contribution packages cleanly.
+	okDir := filepath.Join(root, "ok-theme")
+	_ = os.MkdirAll(filepath.Join(okDir, "themes"), 0o755)
+	writeThemeZip(filepath.Join(okDir, "themes", "sunset.wstheme.zip"), true)
+	_ = os.WriteFile(filepath.Join(okDir, "manifest.json"), []byte(`{
+  "manifest": {"id": "community.sunset", "name": "Sunset Theme Plugin", "version": "0.1.0", "settingsNamespace": "community.sunset", "permissions": ["themes"]},
+  "protocol": 2,
+  "themes": [{"id": "sunset_vibes", "path": "themes/sunset.wstheme.zip"}]
+}`), 0o644)
+	res, err := packPlugin(context.Background(), okDir, filepath.Join(root, "dist"), []string{"linux/amd64"}, fakeBuilder)
+	if err != nil {
+		t.Fatalf("expected valid theme plugin to pack cleanly, got %v", err)
+	}
+	zr, err := zip.OpenReader(res.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer zr.Close()
+	foundTheme := false
+	for _, f := range zr.File {
+		if f.Name == "themes/sunset.wstheme.zip" {
+			foundTheme = true
+		}
+	}
+	if !foundTheme {
+		t.Fatal("expected themes/sunset.wstheme.zip inside packaged plugin zip")
+	}
+}

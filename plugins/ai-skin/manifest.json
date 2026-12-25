@@ -3,7 +3,7 @@
     "id": "wishingskin.ai-skin",
     "name": "AI 皮肤工坊（测试版）",
     "description": "【测试版】通过自然语言描述生成标准 64×64 Minecraft 皮肤与 64×32~256×128 披风/鞘翅，支持模型列表拉取、多草案择一投影、纯文本 D2-Strict 与云端 B2-v2。",
-    "version": "0.1.0-beta.3",
+    "version": "0.1.0-beta.4",
     "settingsNamespace": "wishingskin.ai-skin",
     "migrationVersion": 0,
     "permissions": [
@@ -239,6 +239,33 @@
         "type": "boolean",
         "default": false,
         "description": "开启后用户使用自带 API Key 不受站内每日生成次数限制（仍受提交冷却限制）"
+      },
+      {
+        "key": "model_preset_profile",
+        "label": "模型快捷预设档位",
+        "type": "text",
+        "default": "custom",
+        "description": "当 llm_reasoning_effort 为 auto（自动）时生效，快速套用推理强度预设",
+        "options": [
+          { "value": "custom", "label": "自定义（遵循推理强度设置）" },
+          { "value": "fast_low", "label": "快速省费 (low)" },
+          { "value": "balanced_medium", "label": "均衡推荐 (medium)" },
+          { "value": "quality_high", "label": "高精细节 (high)" }
+        ]
+      },
+      {
+        "key": "monthly_site_budget",
+        "label": "每月站点累计成功生成上限",
+        "type": "number",
+        "default": 0,
+        "description": "0 为不限；达到上限后暂止普通站点生成（不影响 BYOK 免限额与管理员干跑测试）"
+      },
+      {
+        "key": "monthly_user_limit",
+        "label": "每名用户每月成功生成上限",
+        "type": "number",
+        "default": 0,
+        "description": "0 为不限；仅限制普通用户每月使用站点额度的生成次数"
       }
     ]
   },

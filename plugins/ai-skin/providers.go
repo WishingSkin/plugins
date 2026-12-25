@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/WishingSkin/plugins/shared/airelay"
 	"github.com/WishingSkin/plugins/shared/skinpng"
 )
 
@@ -53,54 +54,11 @@ type aiGenerateOutput struct {
 }
 
 func validateTargetURL(rawURL string, allowPrivate, strictPublicHTTPS bool) (*url.URL, bool, error) {
-	u, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil || len(rawURL) > 2048 || u.Host == "" || u.User != nil || u.Fragment != "" {
-		return nil, false, errors.New("接口 URL 配置无效")
-	}
-	host := strings.ToLower(u.Hostname())
-	isLoopbackHost := host == "localhost" || host == "127.0.0.1" || host == "::1"
-	ipLiteral := net.ParseIP(host)
-	if ipLiteral != nil {
-		if ip4 := ipLiteral.To4(); ip4 != nil {
-			ipLiteral = ip4
-		}
-	}
-	isPrivateLiteral := ipLiteral != nil && (ipLiteral.IsPrivate() || ipLiteral.IsLoopback())
-
-	if strictPublicHTTPS {
-		allowTestLoopback := allowBYOKLoopbackForTest && isLoopbackHost
-		if u.Scheme == "http" {
-			if !allowTestLoopback {
-				return nil, false, errors.New("自带 API Key 模式仅允许公网 HTTPS 接口地址")
-			}
-		} else if u.Scheme != "https" {
-			return nil, false, errors.New("自带 API Key 模式仅允许公网 HTTPS 接口地址")
-		}
-		if !allowTestLoopback {
-			if isLoopbackHost {
-				return nil, false, errors.New("自带 API Key 模式禁止访问本机回环地址")
-			}
-			if ipLiteral != nil && (isForbiddenIP(ipLiteral) || ipLiteral.IsLoopback() || ipLiteral.IsPrivate() || !ipLiteral.IsGlobalUnicast()) {
-				return nil, false, errors.New("自带 API Key 模式禁止访问内网或保留 IP 地址")
-			}
-		}
-		return u, isLoopbackHost, nil
-	}
-
-	switch u.Scheme {
-	case "https":
-	case "http":
-		if !isLoopbackHost && !(allowPrivate && isPrivateLiteral) {
-			return nil, false, errors.New("仅允许 HTTPS 接口，或启用内网节点选项后使用局域网/回环 HTTP")
-		}
-	default:
-		return nil, false, errors.New("不支持的接口协议，请使用 https 或允许的 http")
-	}
-
-	if ipLiteral != nil && isForbiddenIP(ipLiteral) {
-		return nil, false, errors.New("禁止访问链路本地或元数据保留 IP 地址")
-	}
-	return u, isLoopbackHost, nil
+	return airelay.ValidateTargetURL(rawURL, airelay.ClientOptions{
+		AllowPrivate:         allowPrivate,
+		StrictPublicHTTPS:    strictPublicHTTPS,
+		AllowLoopbackForTest: allowBYOKLoopbackForTest,
+	})
 }
 
 // newSafeAIClient builds an HTTP client enforcing HTTPS (or loopback HTTP; private LAN IPs allowed only when allowPrivate is true)
@@ -109,103 +67,21 @@ func newSafeAIClient(rawURL string, allowPrivate bool, timeout time.Duration) (*
 	return newSafeAIClientWithMode(rawURL, allowPrivate, false, timeout)
 }
 
-var (
-	aiTransportPublic       = newSafeAITransport(false, false)
-	aiTransportPrivate      = newSafeAITransport(true, false)
-	aiTransportStrictPublic = newSafeAITransport(false, true)
-)
-
-func newSafeAITransport(allowPrivate, strictPublicHTTPS bool) *http.Transport {
-	dialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
-	return &http.Transport{
-		ForceAttemptHTTP2:     true,
-		MaxIdleConns:          32,
-		MaxIdleConnsPerHost:   8,
-		IdleConnTimeout:       60 * time.Second,
-		TLSHandshakeTimeout:   10 * time.Second,
-		ExpectContinueTimeout: 1 * time.Second,
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			h, p, err := net.SplitHostPort(addr)
-			if err != nil {
-				return nil, err
-			}
-			hostLower := strings.ToLower(h)
-			isLoopbackHost := hostLower == "localhost" || hostLower == "127.0.0.1" || hostLower == "::1"
-			ips, err := net.DefaultResolver.LookupIPAddr(ctx, h)
-			if err != nil || len(ips) == 0 {
-				return nil, errors.New("无法解析接口域名")
-			}
-			for _, ipAddr := range ips {
-				ip := ipAddr.IP
-				if ip4 := ip.To4(); ip4 != nil {
-					ip = ip4
-				}
-				if isForbiddenIP(ip) {
-					return nil, errors.New("目标地址解析到受限元数据或保留网段")
-				}
-				if strictPublicHTTPS {
-					if allowBYOKLoopbackForTest && isLoopbackHost {
-						if !ip.IsLoopback() {
-							return nil, errors.New("回环域名必须解析到本机回环地址")
-						}
-						continue
-					}
-					if ip.IsLoopback() || ip.IsPrivate() || !ip.IsGlobalUnicast() {
-						return nil, errors.New("自带 API Key 模式禁止访问内网或回环地址")
-					}
-					continue
-				}
-				if isLoopbackHost {
-					if !ip.IsLoopback() {
-						return nil, errors.New("回环域名必须解析到本机回环地址")
-					}
-				} else if ip.IsLoopback() || ip.IsPrivate() {
-					if !allowPrivate {
-						return nil, errors.New("默认禁止访问内网 IP，如需对接局域网推理节点请在后台启用允许内网")
-					}
-				}
-			}
-			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), p))
-		},
-	}
-}
-
 func newSafeAIClientWithMode(rawURL string, allowPrivate, strictPublicHTTPS bool, timeout time.Duration) (*http.Client, error) {
-	if _, _, err := validateTargetURL(rawURL, allowPrivate, strictPublicHTTPS); err != nil {
-		return nil, err
-	}
-	transport := aiTransportPublic
-	if strictPublicHTTPS {
-		transport = aiTransportStrictPublic
-	} else if allowPrivate {
-		transport = aiTransportPrivate
-	}
-	return &http.Client{
-		Timeout:   timeout,
-		Transport: transport,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}, nil
+	return airelay.NewSafeClient(rawURL, airelay.ClientOptions{
+		AllowPrivate:         allowPrivate,
+		StrictPublicHTTPS:    strictPublicHTTPS,
+		AllowLoopbackForTest: allowBYOKLoopbackForTest,
+		Timeout:              timeout,
+	})
 }
 
 func isForbiddenIP(ip net.IP) bool {
-	return ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified()
+	return airelay.IsForbiddenIP(ip)
 }
 
 func redactSecret(msg string, secrets ...string) string {
-	out := msg
-	for _, s := range secrets {
-		s = strings.TrimSpace(s)
-		if s == "" {
-			continue
-		}
-		out = strings.ReplaceAll(out, s, "[REDACTED]")
-		if esc := url.QueryEscape(s); esc != "" && esc != s {
-			out = strings.ReplaceAll(out, esc, "[REDACTED]")
-		}
-	}
-	return out
+	return airelay.RedactSecret(msg, secrets...)
 }
 
 func normalizeEndpointURL(rawURL, defaultSuffix, detectSuffix string) string {

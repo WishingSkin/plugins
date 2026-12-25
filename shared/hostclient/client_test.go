@@ -31,6 +31,13 @@ func TestClientEndpointsAndErrors(t *testing.T) {
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/users/5/points/spend":
 			w.WriteHeader(http.StatusConflict)
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": "积分不足，无法完成操作"})
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/users/5/points/checkin":
+			_ = json.NewEncoder(w).Encode(CheckinResult{
+				Rewarded:         15,
+				Balance:          "115",
+				AlreadyCheckedIn: false,
+				Day:              "2026-12-25",
+			})
 		case r.Method == http.MethodPut && r.URL.Path == "/v1/users/5/characters/7/textures/skin":
 			w.WriteHeader(http.StatusNoContent)
 		default:
@@ -66,5 +73,9 @@ func TestClientEndpointsAndErrors(t *testing.T) {
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.Status != 409 || !strings.Contains(apiErr.Message, "积分不足") {
 		t.Fatalf("expected 409 APIError, got %v", err)
+	}
+	checkin, err := c.CheckinPoints(ctx, 5)
+	if err != nil || checkin.Rewarded != 15 || checkin.Balance != "115" || checkin.AlreadyCheckedIn || checkin.Day != "2026-12-25" {
+		t.Fatalf("CheckinPoints failed: %+v err=%v", checkin, err)
 	}
 }

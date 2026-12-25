@@ -768,6 +768,13 @@
     if (cfg.dailyLimit > 0) {
       addBadge('今日已用 ' + (cfg.usedToday || 0) + ' / ' + cfg.dailyLimit);
     }
+    if (cfg.monthlyUserLimit > 0) {
+      addBadge('本月已用 ' + (cfg.usedThisMonth || 0) + ' / ' + cfg.monthlyUserLimit);
+    }
+    if (cfg.modelPresetProfile && cfg.modelPresetProfile !== 'custom' && Array.isArray(cfg.presets)) {
+      const p = cfg.presets.find((item) => item.id === cfg.modelPresetProfile);
+      if (p) addBadge('预设：' + p.label, false);
+    }
   }
 
   async function loadConfig() {

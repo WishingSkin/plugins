@@ -125,6 +125,13 @@ type SpendPointsResult struct {
 	Deducted bool   `json:"deducted"`
 }
 
+type CheckinResult struct {
+	Rewarded         int64  `json:"rewarded"`
+	Balance          string `json:"balance"`
+	AlreadyCheckedIn bool   `json:"alreadyCheckedIn"`
+	Day              string `json:"day"`
+}
+
 func (c *Client) Site(ctx context.Context) (SiteInfo, error) {
 	var out SiteInfo
 	err := c.doJSON(ctx, http.MethodGet, "/v1/site", nil, &out)
@@ -186,6 +193,12 @@ func (c *Client) SpendPoints(ctx context.Context, userID, amount int64, referenc
 		"amount":      amount,
 		"referenceId": referenceID,
 	}, &out)
+	return out, err
+}
+
+func (c *Client) CheckinPoints(ctx context.Context, userID int64) (CheckinResult, error) {
+	var out CheckinResult
+	err := c.doJSON(ctx, http.MethodPost, fmt.Sprintf("/v1/users/%d/points/checkin", userID), nil, &out)
 	return out, err
 }
 

@@ -240,6 +240,7 @@
     statsEl.append(
       makeStat('进行中任务', d.activeJobs || 0),
       makeStat('今日已生成', d.todayTotal || 0),
+      makeStat('本月站点调用', d.monthlySiteBudget > 0 ? ((d.siteUsedThisMonth || 0) + ' / ' + d.monthlySiteBudget) : (d.siteUsedThisMonth || 0)),
       makeStat('累计成功', (d.stats && d.stats.totalGenerated) || 0),
       makeStat('累计失败', (d.stats && d.stats.totalFailed) || 0),
       makeStat('保存入库次数', (d.stats && d.stats.totalSaved) || 0),

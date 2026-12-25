@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/WishingSkin/plugins/shared/airelay"
 	"github.com/WishingSkin/plugins/shared/hostclient"
 	"github.com/WishingSkin/plugins/shared/skinpng"
 	sdk "github.com/WishingSkin/WishingSkin/pkg/plugin"
@@ -54,6 +55,7 @@ type aiConfig struct {
 	LLMAPIFormat       string
 	LLMResponseMode    string
 	LLMReasoningEffort string
+	ModelPresetProfile string
 	ImageApiURL        string
 	ImageApiKey        string
 	ImageModel         string
@@ -66,6 +68,8 @@ type aiConfig struct {
 	AllowLocalFallback bool
 	PointsCost         int64
 	DailyLimit         int
+	MonthlySiteBudget  int
+	MonthlyUserLimit   int
 	CooldownSeconds    int
 	AllowPublicSave    bool
 	Timeout            time.Duration
@@ -138,6 +142,7 @@ type aiJob struct {
 	Balance            string             `json:"balance,omitempty"`
 	Error              string             `json:"error,omitempty"`
 	DateKey            string             `json:"-"`
+	MonthKey           string             `json:"-"`
 	CreatedAt          time.Time          `json:"-"`
 	UpdatedAt          time.Time          `json:"-"`
 	DurationMs         int64              `json:"durationMs,omitempty"`
@@ -193,6 +198,7 @@ type jobManager struct {
 	lastSubmit     map[int64]time.Time
 	lastBYOKTest   map[int64]time.Time
 	dailyUsage     map[string]map[int64]int
+	monthlyUsage   map[string]map[int64]int
 	historyIndex   map[int64][]string
 	historyItems   map[string]*aiHistoryItem
 	dirtyHistUsers map[int64]bool
@@ -211,6 +217,7 @@ func newJobManager() *jobManager {
 		lastSubmit:     map[int64]time.Time{},
 		lastBYOKTest:   map[int64]time.Time{},
 		dailyUsage:     map[string]map[int64]int{},
+		monthlyUsage:   map[string]map[int64]int{},
 		historyIndex:   map[int64][]string{},
 		historyItems:   map[string]*aiHistoryItem{},
 		dirtyHistUsers: map[int64]bool{},
@@ -305,6 +312,15 @@ func parseAIConfig(settings map[string]any) aiConfig {
 	cfg.LLMAPIFormat = normalizeLLMFormat(str("llm_api_format"))
 	cfg.LLMResponseMode = normalizeLLMResponseMode(str("llm_response_mode"))
 	cfg.LLMReasoningEffort = normalizeReasoningEffort(str("llm_reasoning_effort"))
+	cfg.ModelPresetProfile = strings.ToLower(str("model_preset_profile"))
+	if cfg.ModelPresetProfile == "" {
+		cfg.ModelPresetProfile = "custom"
+	}
+	if cfg.LLMReasoningEffort == "" && cfg.ModelPresetProfile != "custom" {
+		if preset, ok := airelay.LookupPreset(cfg.ModelPresetProfile); ok {
+			cfg.LLMReasoningEffort = preset.ReasoningEffort
+		}
+	}
 	cfg.ImageApiURL = str("image_api_url")
 	cfg.ImageApiKey = str("image_api_key")
 	cfg.ImageModel = str("image_model")
@@ -339,6 +355,12 @@ func parseAIConfig(settings map[string]any) aiConfig {
 	}
 	if v, ok := settings["daily_limit"].(float64); ok && v >= 0 {
 		cfg.DailyLimit = int(v)
+	}
+	if v, ok := settings["monthly_site_budget"].(float64); ok && v >= 0 {
+		cfg.MonthlySiteBudget = int(v)
+	}
+	if v, ok := settings["monthly_user_limit"].(float64); ok && v >= 0 {
+		cfg.MonthlyUserLimit = int(v)
 	}
 	if v, ok := settings["cooldown_seconds"].(float64); ok && v >= 0 {
 		cfg.CooldownSeconds = int(v)
@@ -399,8 +421,12 @@ func availableEngines(cfg aiConfig) ([]engineAvailability, string) {
 
 func routeGetConfig(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest) sdk.RuntimeResponse {
 	engines, defaultEng := availableEngines(cfg)
-	today := utcDateKey(time.Now())
+	now := time.Now()
+	today := utcDateKey(now)
+	thisMonth := utcMonthKey(now)
 	usedToday := manager.userDailyCount(today, req.Principal.ID)
+	usedThisMonth := manager.userMonthlyCount(thisMonth, req.Principal.ID)
+	siteUsedThisMonth := manager.siteMonthlyCount(thisMonth)
 	activeJobID := manager.userActiveJob(req.Principal.ID)
 
 	balance := ""
@@ -426,9 +452,15 @@ func routeGetConfig(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest) s
 			"pointsCost":      cfg.PointsCost,
 			"pointsEnabled":   pointsEnabled,
 			"balance":         balance,
-			"dailyLimit":      cfg.DailyLimit,
-			"usedToday":       usedToday,
-			"cooldownSeconds": cfg.CooldownSeconds,
+			"dailyLimit":         cfg.DailyLimit,
+			"usedToday":          usedToday,
+			"monthlyUserLimit":   cfg.MonthlyUserLimit,
+			"usedThisMonth":      usedThisMonth,
+			"monthlySiteBudget":  cfg.MonthlySiteBudget,
+			"siteUsedThisMonth":  siteUsedThisMonth,
+			"modelPresetProfile": cfg.ModelPresetProfile,
+			"presets":            airelay.Presets(),
+			"cooldownSeconds":    cfg.CooldownSeconds,
 			"allowPublicSave": cfg.AllowPublicSave,
 			"activeJobId":     activeJobID,
 			"byok": map[string]bool{
@@ -629,8 +661,9 @@ func routePostGenerate(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest
 
 	now := time.Now()
 	today := utcDateKey(now)
+	month := utcMonthKey(now)
 	skipDailyLimit := usingBYOK && execCfg.BYOKSkipDailyLimit
-	job, errMsg, status := manager.reserveJob(req.Principal.ID, req.Principal.Admin, chosen, skinModel, prompt, today, execCfg.DailyLimit, execCfg.CooldownSeconds, skipDailyLimit, usingBYOK, now)
+	job, errMsg, status := manager.reserveJob(req.Principal.ID, req.Principal.Admin, chosen, skinModel, prompt, today, month, execCfg.DailyLimit, execCfg.MonthlyUserLimit, execCfg.MonthlySiteBudget, execCfg.CooldownSeconds, skipDailyLimit, usingBYOK, now)
 	if status != 0 {
 		return errResp(status, errMsg)
 	}
@@ -1076,18 +1109,25 @@ func routePostSave(ctx context.Context, cfg aiConfig, req sdk.RuntimeRequest) sd
 
 func routeAdminStatus(cfg aiConfig) sdk.RuntimeResponse {
 	engines, defaultEng := availableEngines(cfg)
-	stats, logs, activeCount, todayTotal := manager.adminSnapshot(utcDateKey(time.Now()))
+	now := time.Now()
+	stats, logs, activeCount, todayTotal := manager.adminSnapshot(utcDateKey(now))
+	siteUsedThisMonth := manager.siteMonthlyCount(utcMonthKey(now))
 	return sdk.RuntimeResponse{
 		Status: 200,
 		Body: mustJSON(map[string]any{
-			"engines":       engines,
-			"defaultEngine": defaultEng,
-			"pointsCost":    cfg.PointsCost,
-			"dailyLimit":    cfg.DailyLimit,
-			"activeJobs":    activeCount,
-			"todayTotal":    todayTotal,
-			"stats":         stats,
-			"logs":          logs,
+			"engines":            engines,
+			"defaultEngine":      defaultEng,
+			"pointsCost":         cfg.PointsCost,
+			"dailyLimit":         cfg.DailyLimit,
+			"monthlyUserLimit":   cfg.MonthlyUserLimit,
+			"monthlySiteBudget":  cfg.MonthlySiteBudget,
+			"siteUsedThisMonth":  siteUsedThisMonth,
+			"modelPresetProfile": cfg.ModelPresetProfile,
+			"presets":            airelay.Presets(),
+			"activeJobs":         activeCount,
+			"todayTotal":         todayTotal,
+			"stats":              stats,
+			"logs":               logs,
 			"byok": map[string]bool{
 				"enabled":        cfg.AllowBYOK,
 				"skipPoints":     cfg.BYOKSkipPoints,
@@ -1502,6 +1542,26 @@ func (m *jobManager) hydrateLocked(data map[string]json.RawMessage) {
 		}
 	}
 
+	if raw, ok := data["monthly_usage"]; ok && len(raw) > 0 {
+		var parsed map[string]map[string]int
+		if json.Unmarshal(raw, &parsed) == nil {
+			cutoff := utcMonthKey(time.Now().UTC().AddDate(0, -1, 0))
+			for month, perUser := range parsed {
+				if month < cutoff {
+					continue
+				}
+				if m.monthlyUsage[month] == nil {
+					m.monthlyUsage[month] = map[int64]int{}
+				}
+				for uidStr, cnt := range perUser {
+					if uid, err := strconv.ParseInt(uidStr, 10, 64); err == nil && cnt > m.monthlyUsage[month][uid] {
+						m.monthlyUsage[month][uid] = cnt
+					}
+				}
+			}
+		}
+	}
+
 	now := time.Now().UTC()
 	for k, raw := range data {
 		if !strings.HasPrefix(k, histItemPrefix) || len(raw) == 0 {
@@ -1564,6 +1624,25 @@ func (m *jobManager) userDailyCount(day string, uid int64) int {
 	return 0
 }
 
+func (m *jobManager) userMonthlyCount(month string, uid int64) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if per := m.monthlyUsage[month]; per != nil {
+		return per[uid]
+	}
+	return 0
+}
+
+func (m *jobManager) siteMonthlyCount(month string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	total := 0
+	for _, cnt := range m.monthlyUsage[month] {
+		total += cnt
+	}
+	return total
+}
+
 func (m *jobManager) userActiveJob(uid int64) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1591,7 +1670,7 @@ func (m *jobManager) reserveBYOKTest(uid int64, isAdmin bool, cooldownSec int, n
 	return "", 0
 }
 
-func (m *jobManager) reserveJob(uid int64, isAdmin bool, engine, model, prompt, today string, dailyLimit, cooldownSec int, skipDailyLimit, byokUsed bool, now time.Time) (*aiJob, string, int) {
+func (m *jobManager) reserveJob(uid int64, isAdmin bool, engine, model, prompt, today, month string, dailyLimit, monthlyUserLimit, monthlySiteBudget, cooldownSec int, skipDailyLimit, byokUsed bool, now time.Time) (*aiJob, string, int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1614,12 +1693,25 @@ func (m *jobManager) reserveJob(uid int64, isAdmin bool, engine, model, prompt, 
 		}
 	}
 
+	if !skipDailyLimit && monthlySiteBudget > 0 {
+		siteTotal := 0
+		for _, cnt := range m.monthlyUsage[month] {
+			siteTotal += cnt
+		}
+		if siteTotal >= monthlySiteBudget {
+			return nil, fmt.Sprintf("本月站点 AI 生成预算上限（%d 次）已用尽，请联系管理员调整", monthlySiteBudget), 429
+		}
+	}
+
 	if !isAdmin && !skipDailyLimit {
 		if dailyLimit == 0 {
 			return nil, "管理员已暂关闭普通用户的 AI 生成限额", 403
 		}
 		if m.dailyUsage[today] != nil && m.dailyUsage[today][uid] >= dailyLimit {
 			return nil, fmt.Sprintf("今日 AI 生成次数已达上限（%d 次），请明天再试", dailyLimit), 429
+		}
+		if monthlyUserLimit > 0 && m.monthlyUsage[month] != nil && m.monthlyUsage[month][uid] >= monthlyUserLimit {
+			return nil, fmt.Sprintf("本月 AI 生成次数已达上限（%d 次），请下月再试", monthlyUserLimit), 429
 		}
 	}
 
@@ -1633,6 +1725,7 @@ func (m *jobManager) reserveJob(uid int64, isAdmin bool, engine, model, prompt, 
 		Status:    "queued",
 		Stage:     "任务已入队…",
 		DateKey:   today,
+		MonthKey:  month,
 		CreatedAt: now,
 		UpdatedAt: now,
 		BYOKUsed:  byokUsed,
@@ -1646,6 +1739,10 @@ func (m *jobManager) reserveJob(uid int64, isAdmin bool, engine, model, prompt, 
 			m.dailyUsage[today] = map[int64]int{}
 		}
 		m.dailyUsage[today][uid]++
+		if m.monthlyUsage[month] == nil {
+			m.monthlyUsage[month] = map[int64]int{}
+		}
+		m.monthlyUsage[month][uid]++
 	}
 	return job, "", 0
 }
@@ -1730,9 +1827,14 @@ func (m *jobManager) failJob(jobID, errMsg string, dur time.Duration) {
 		if m.activeByUser[j.UserID] == jobID {
 			delete(m.activeByUser, j.UserID)
 		}
-		// Release daily quota reservation since generation failed without producing a skin.
-		if j.Counted && m.dailyUsage[j.DateKey] != nil && m.dailyUsage[j.DateKey][j.UserID] > 0 {
-			m.dailyUsage[j.DateKey][j.UserID]--
+		// Release daily & monthly quota reservations since generation failed without producing a skin.
+		if j.Counted {
+			if m.dailyUsage[j.DateKey] != nil && m.dailyUsage[j.DateKey][j.UserID] > 0 {
+				m.dailyUsage[j.DateKey][j.UserID]--
+			}
+			if j.MonthKey != "" && m.monthlyUsage[j.MonthKey] != nil && m.monthlyUsage[j.MonthKey][j.UserID] > 0 {
+				m.monthlyUsage[j.MonthKey][j.UserID]--
+			}
 			j.Counted = false
 		}
 		m.stats.TotalFailed++
@@ -2230,10 +2332,31 @@ func (m *jobManager) buildPersistenceWritesLocked() map[string]json.RawMessage {
 			usageOut[day] = inner
 		}
 	}
+	monthCutoff := utcMonthKey(time.Now().UTC().AddDate(0, -1, 0))
+	monthlyOut := map[string]map[string]int{}
+	for month, perUser := range m.monthlyUsage {
+		if month < monthCutoff {
+			delete(m.monthlyUsage, month)
+			continue
+		}
+		if len(perUser) == 0 {
+			continue
+		}
+		inner := map[string]int{}
+		for uid, cnt := range perUser {
+			if cnt > 0 {
+				inner[strconv.FormatInt(uid, 10)] = cnt
+			}
+		}
+		if len(inner) > 0 {
+			monthlyOut[month] = inner
+		}
+	}
 	out := map[string]json.RawMessage{
-		"stats":       mustJSON(m.stats),
-		"audit_log":   mustJSON(m.logs),
-		"daily_usage": mustJSON(usageOut),
+		"stats":         mustJSON(m.stats),
+		"audit_log":     mustJSON(m.logs),
+		"daily_usage":   mustJSON(usageOut),
+		"monthly_usage": mustJSON(monthlyOut),
 	}
 	for uid := range m.dirtyHistUsers {
 		ids := m.historyIndex[uid]
@@ -2300,6 +2423,10 @@ func randomJobID() string {
 
 func utcDateKey(t time.Time) string {
 	return t.UTC().Format("2006-01-02")
+}
+
+func utcMonthKey(t time.Time) string {
+	return t.UTC().Format("2006-01")
 }
 
 func isLoopbackURL(raw string) bool {

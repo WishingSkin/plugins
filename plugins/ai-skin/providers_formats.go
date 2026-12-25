@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/WishingSkin/plugins/shared/airelay"
 	"github.com/WishingSkin/plugins/shared/skinpng"
 )
 
@@ -73,47 +74,15 @@ func normalizeLLMResponseMode(raw string) string {
 }
 
 func normalizeReasoningEffort(raw string) string {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "none", "minimal", "low", "medium", "high":
-		return strings.ToLower(strings.TrimSpace(raw))
-	default:
-		return ""
-	}
+	return airelay.NormalizeReasoningEffort(raw)
 }
 
 func reasoningEffortBudget(effort string, allowZero bool) (int, bool) {
-	switch effort {
-	case "none":
-		if allowZero {
-			return 0, true
-		}
-		return 0, false
-	case "minimal":
-		return 512, true
-	case "low":
-		return 1024, true
-	case "medium":
-		return 4096, true
-	case "high":
-		return 8192, true
-	default:
-		return 0, false
-	}
+	return airelay.ReasoningEffortBudget(effort, allowZero)
 }
 
 func isNonParamUpstreamError(bodyBytes []byte) bool {
-	low := strings.ToLower(string(bodyBytes))
-	for _, kw := range []string{
-		"invalid_api_key", "authentication", "unauthorized",
-		"insufficient_quota", "quota", "billing", "rate_limit",
-		"model_not_found", "does not exist", "context_length",
-		"maximum context", "content_filter", "safety", "moderation",
-	} {
-		if strings.Contains(low, kw) {
-			return true
-		}
-	}
-	return false
+	return airelay.IsNonParamUpstreamError(bodyBytes)
 }
 
 func upstreamLLMHTTPError(format string, status int, bodyBytes []byte, secret string, degraded bool) error {
@@ -197,39 +166,7 @@ func resolveImageFormat(configured, rawURL string) string {
 }
 
 func normalizeOpenAIStyleEndpoint(rawURL, defaultSuffix, detectSuffix string) string {
-	trimmed := strings.TrimRight(strings.TrimSpace(rawURL), "/")
-	if trimmed == "" {
-		return ""
-	}
-	u, err := url.Parse(trimmed)
-	if err != nil {
-		return trimmed
-	}
-	p := strings.TrimRight(u.Path, "/")
-	lowP := strings.ToLower(p)
-	if p == "" {
-		u.Path = defaultSuffix
-		return u.String()
-	}
-	if strings.HasSuffix(lowP, strings.ToLower(detectSuffix)) {
-		return trimmed
-	}
-	if detectSuffix == "/images/generations" && strings.HasSuffix(lowP, "/images/edits") {
-		return trimmed
-	}
-	lastSeg := p
-	if idx := strings.LastIndexByte(p, '/'); idx >= 0 {
-		lastSeg = p[idx+1:]
-	}
-	if strings.HasSuffix(lowP, "/openai") ||
-		strings.HasSuffix(lowP, "/v1beta/openai") ||
-		strings.HasSuffix(lowP, "/compatible-mode/v1") ||
-		strings.HasSuffix(lowP, "/api/paas/v4") ||
-		reVersionSegment.MatchString(lastSeg) {
-		u.Path = p + strings.TrimPrefix(defaultSuffix, "/v1")
-		return u.String()
-	}
-	return trimmed
+	return airelay.NormalizeOpenAIStyleEndpoint(rawURL, defaultSuffix, detectSuffix)
 }
 
 func normalizeGeminiEndpoint(rawURL, modelName string, stream bool) string {

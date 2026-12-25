@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>群聊机器人绑定</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --panel: #ffffff;
+    --subtle: #f4f4f6;
+    --ink: #18181b;
+    --muted: #52525b;
+    --border: #e4e4e7;
+    --accent: #2563eb;
+    --accent-hover: #1d4ed8;
+    --accent-soft: rgba(37, 99, 235, 0.12);
+    --btn-text: #ffffff;
+    --ok: #15803d;
+    --ok-bg: rgba(22, 163, 74, 0.12);
+    --danger: #b91c1c;
+    --danger-bg: rgba(185, 28, 28, 0.12);
+    --radius: 12px;
+    --radius-ctl: 9px;
+    --shadow: none;
+    --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-display: var(--font-sans);
+  }
+  :root[data-theme="dark"] {
+    --panel: #18181b;
+    --subtle: #202024;
+    --ink: #f4f4f5;
+    --muted: #a1a1aa;
+    --border: #2e2e34;
+    --accent: #60a5fa;
+    --accent-hover: #3b82f6;
+    --ok: #4ade80;
+    --ok-bg: rgba(74, 222, 128, 0.14);
+    --danger: #f87171;
+    --danger-bg: rgba(248, 113, 113, 0.14);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; padding: 4px; background: transparent; color: var(--ink); font: 14px/1.55 var(--font-sans); }
+  .stack { display: grid; gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); display: grid; gap: 12px; }
+  h2 { margin: 0; font-size: 16px; font-weight: 600; font-family: var(--font-display); }
+  .muted { margin: 0; color: var(--muted); font-size: 13px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button { font: inherit; min-height: 36px; border-radius: var(--radius-ctl); border: 1px solid var(--border); background: var(--panel); color: var(--ink); padding: 6px 12px; cursor: pointer; font-weight: 500; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--btn-text); }
+  button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+  button.danger { color: var(--danger); border-color: var(--danger); }
+  button:disabled { opacity: 0.55; cursor: not-allowed; }
+  .code-box { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: var(--radius-ctl); background: var(--subtle); border: 1px solid var(--border); }
+  .code-val { font: 700 20px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.14em; color: var(--accent); }
+  .bind-list { display: grid; gap: 8px; }
+  .bind-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: var(--radius-ctl); background: var(--subtle); border: 1px solid var(--border); }
+  .pill { display: inline-flex; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--accent-soft); color: var(--accent); }
+  .msg { margin: 0; font-size: 13px; color: var(--muted); }
+  .msg.ok { color: var(--ok); }
+  .msg.err { color: var(--danger); }
+</style>
+</head>
+<body>
+<div class="stack">
+  <section class="card">
+    <div class="row" style="justify-content:space-between">
+      <div>
+        <h2>群聊机器人绑定</h2>
+        <p class="muted">生成 10 分钟内有效的一次性绑定码，在 QQ / Discord / KOOK 群聊中向机器人发送 <code>/bind 绑定码</code> 完成关联。</p>
+      </div>
+      <button id="refresh-btn" type="button">刷新</button>
+    </div>
+
+    <div class="row">
+      <button id="gen-btn" class="primary" type="button">生成一次性绑定码</button>
+      <span id="status-msg" class="msg"></span>
+    </div>
+
+    <div id="code-wrap" hidden class="code-box">
+      <div>
+        <div id="code-val" class="code-val"></div>
+        <div id="code-exp" class="muted"></div>
+      </div>
+      <button id="copy-btn" type="button">复制指令</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>已绑定的群聊账号</h2>
+    <div id="bindings" class="bind-list"></div>
+  </section>
+
+  <section class="card">
+    <h2>常用群聊指令</h2>
+    <p class="muted">绑定完成后即可直接在群聊或私聊中使用：<code>/checkin</code> 每日签到（与网页端共享防重锁）、<code>/profile</code> / <code>/points</code> 查询积分与角色数、<code>/render 角色名</code> 获取立绘与材质链接、<code>/unbind</code> 解除绑定。</p>
+  </section>
+</div>
+
+<script>
+(() => {
+  const reqMap = new Map();
+  let seq = 0;
+  let currentCode = '';
+
+  function postResize() {
+    window.parent.postMessage({
+      type: 'wishingskin:resize',
+      height: Math.max(260, Math.ceil(document.documentElement.scrollHeight))
+    }, '*');
+  }
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(postResize).observe(document.documentElement);
+  window.addEventListener('load', postResize);
+
+  function applyHostContext(ctx) {
+    if (!ctx || typeof ctx !== 'object') return;
+    document.documentElement.dataset.theme = ctx.theme === 'dark' ? 'dark' : 'light';
+    if (ctx.tokens && typeof ctx.tokens === 'object') {
+      const s = document.documentElement.style;
+      const map = {
+        panel: '--panel', subtle: '--subtle', ink: '--ink', muted: '--muted', border: '--border',
+        accent: '--accent', accentHover: '--accent-hover', accentSoft: '--accent-soft',
+        buttonText: '--btn-text', error: '--danger', errorBg: '--danger-bg',
+        radiusCard: '--radius', radiusControl: '--radius-ctl', shadowCard: '--shadow',
+        fontSans: '--font-sans', fontDisplay: '--font-display'
+      };
+      for (const [k, v] of Object.entries(map)) {
+        if (typeof ctx.tokens[k] === 'string' && ctx.tokens[k]) s.setProperty(v, ctx.tokens[k]);
+      }
+    }
+    requestAnimationFrame(postResize);
+  }
+
+  window.addEventListener('message', (event) => {
+    const msg = event.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'wishingskin:context' && msg.context) { applyHostContext(msg.context); return; }
+    if (msg.type === 'wishingskin:response' && reqMap.has(msg.id)) {
+      const h = reqMap.get(msg.id); reqMap.delete(msg.id); clearTimeout(h.t);
+      h.resolve({ status: msg.status, body: msg.body });
+    }
+  });
+
+  function callPlugin(method, path, body) {
+    const id = 'bbu-' + (++seq);
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => { reqMap.delete(id); reject(new Error('请求超时')); }, 15000);
+      reqMap.set(id, { resolve, reject, t });
+      window.parent.postMessage({ type: 'wishingskin:request', id, method, path, body }, '*');
+    });
+  }
+
+  function setMsg(text, cls) {
+    const el = document.getElementById('status-msg');
+    el.textContent = text || '';
+    el.className = 'msg' + (cls ? ' ' + cls : '');
+  }
+
+  function platLabel(p) {
+    return p === 'qq' ? 'QQ' : p === 'discord' ? 'Discord' : p === 'kook' ? 'KOOK' : p;
+  }
+
+  function renderCode(c) {
+    const wrap = document.getElementById('code-wrap');
+    if (!c || !c.code) {
+      currentCode = '';
+      wrap.hidden = true;
+      return;
+    }
+    currentCode = c.code;
+    document.getElementById('code-val').textContent = c.code;
+    const exp = c.expiresAt ? new Date(c.expiresAt * 1000).toLocaleString() : '';
+    document.getElementById('code-exp').textContent = '请在群聊发送：/bind ' + c.code + (exp ? '（有效期至 ' + exp + '，用后立即失效）' : '');
+    wrap.hidden = false;
+  }
+
+  async function refresh() {
+    try {
+      const res = await callPlugin('GET', '/bindings');
+      if (res.status !== 200 || !res.body) {
+        setMsg((res.body && res.body.error) || '加载绑定状态失败', 'err');
+        return;
+      }
+      renderCode(res.body.activeCode);
+      const box = document.getElementById('bindings');
+      box.innerHTML = '';
+      const list = Array.isArray(res.body.bindings) ? res.body.bindings : [];
+      if (list.length === 0) {
+        const p = document.createElement('p');
+        p.className = 'muted';
+        p.textContent = '暂无已绑定的群聊账号。';
+        box.appendChild(p);
+      } else {
+        for (const item of list) {
+          const row = document.createElement('div');
+          row.className = 'bind-item';
+          const info = document.createElement('div');
+          info.className = 'row';
+          const badge = document.createElement('span');
+          badge.className = 'pill';
+          badge.textContent = platLabel(item.platform);
+          const idText = document.createElement('strong');
+          idText.textContent = item.externalName ? (item.externalName + ' (' + item.externalId + ')') : item.externalId;
+          info.append(badge, idText);
+
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'danger';
+          btn.textContent = '解绑';
+          btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            const ur = await callPlugin('POST', '/unlink', { platform: item.platform, externalId: item.externalId });
+            if (ur.status === 200) {
+              setMsg('已解除绑定。', 'ok');
+              await refresh();
+            } else {
+              btn.disabled = false;
+              setMsg((ur.body && ur.body.error) || '解绑失败', 'err');
+            }
+          });
+          row.append(info, btn);
+          box.appendChild(row);
+        }
+      }
+    } catch (err) {
+      setMsg((err && err.message) || '加载失败', 'err');
+    }
+    requestAnimationFrame(postResize);
+  }
+
+  document.getElementById('refresh-btn').addEventListener('click', () => void refresh());
+  document.getElementById('gen-btn').addEventListener('click', async () => {
+    const btn = document.getElementById('gen-btn');
+    btn.disabled = true;
+    try {
+      const res = await callPlugin('POST', '/link-code');
+      if (res.status !== 200 || !res.body) {
+        setMsg((res.body && res.body.error) || '生成失败', 'err');
+      } else {
+        renderCode(res.body);
+        setMsg('已生成新的一次性绑定码（旧绑定码已自动失效）。', 'ok');
+      }
+    } catch (err) {
+      setMsg((err && err.message) || '生成超时', 'err');
+    } finally {
+      btn.disabled = false;
+      requestAnimationFrame(postResize);
+    }
+  });
+  document.getElementById('copy-btn').addEventListener('click', async () => {
+    if (!currentCode) return;
+    try {
+      await navigator.clipboard.writeText('/bind ' + currentCode);
+      setMsg('已复制 /bind 指令。', 'ok');
+    } catch {
+      setMsg('请手动复制绑定码：/bind ' + currentCode, '');
+    }
+  });
+
+  window.parent.postMessage({ type: 'wishingskin:ready' }, '*');
+  void refresh();
+})();
+</script>
+</body>
+</html>
