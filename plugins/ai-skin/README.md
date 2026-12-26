@@ -1,12 +1,12 @@
 # AI 皮肤工坊（测试版） (`wishingskin.ai-skin`)
 
 > [!NOTE]
-> 本插件当前处于 `0.1.0-beta.3` 测试版阶段，视觉生成算法与前端交互仍在持续打磨中。
+> 本插件当前处于 `0.1.0-beta.4` 测试版阶段，视觉生成算法与前端交互仍在持续打磨中。
 
 通过自然语言描述生成标准 64×64 Minecraft 皮肤以及 64×32 / 128×64 / 256×128 披风与匹配鞘翅，支持多协议模型列表拉取、多草案并行生成与择一投影结算、纯文本 D2-Strict 分面像素精绘、云端图像 B2-v2 正交投影与外部专用算力节点，并可一键流转至 `wishingskin.skin-editor` 精修或 `wishingskin.render-card` 导出透明背景海报。
 
 - **插件标识**：`wishingskin.ai-skin`
-- **当前版本**：`0.1.0-beta.3`（Pre-release）
+- **当前版本**：`0.1.0-beta.4`（Pre-release）
 - **协议版本**：`protocol: 2`
 - **前端入口**：
   - 管理端 `admin.html`（查看引擎可用状态、发起管理测试与清理日志）
@@ -85,6 +85,9 @@
 | `allow_byok` | `boolean` | `false` | 是否允许用户自带文本/图像 API Key (BYOK) |
 | `byok_skip_points` | `boolean` | `true` | 用户使用 BYOK 时是否免扣站点积分 |
 | `byok_skip_daily_limit` | `boolean` | `false` | 用户使用 BYOK 时是否不计入站内每日生成次数限制 |
+| `model_preset_profile` | `text` | `custom` | 模型快捷预设档位：`custom` / `fast_low` / `balanced_medium` / `quality_high`（`llm_reasoning_effort` 为 `auto` 时生效） |
+| `monthly_site_budget` | `number` | `0` | 每月站点累计成功生成上限（`0` 表示不限） |
+| `monthly_user_limit` | `number` | `0` | 每名用户每月成功生成上限（`0` 表示不限） |
 
 ## 独立开发与构建
 
