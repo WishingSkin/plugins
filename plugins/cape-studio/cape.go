@@ -179,7 +179,7 @@ func routeRenderCape(req sdk.RuntimeRequest) sdk.RuntimeResponse {
 			body.Direction,
 			body.BayerDither,
 			body.BorderStyle,
-			parseHexDefault(body.BorderColor, color.NRGBA{250, 204, 21, 255}),
+			parseHexDefault(body.BorderColor, color.NRGBA{29, 29, 33, 255}),
 			body.Emblem,
 			parseHexDefault(body.EmblemColor, color.NRGBA{248, 250, 252, 255}),
 		)
@@ -327,6 +327,45 @@ func renderGradientEmblemFront(dstW int, topC, botC color.NRGBA, dir string, bay
 	return front
 }
 
+// Exact official Minecraft 64x32 Elytra UV mask for x=22..45, y=0..21:
+// - x=24..33, y=2..21 (uvFront / inner underside) stays transparent just like official Mojang capes.
+// - x=36..45, y=2..21 (uvBack / outer visible wing face) holds the tilted wing silhouette.
+// - x=22 (y=11..21), x=34..35 (y=2..10), y=0 (x=31..39), y=1 (x=32..33) hold the 3D thickness rims.
+var elytraUVMask24x22 = [22]string{
+	".........#########......", // y=00: x=31..39
+	"..........##............", // y=01: x=32..33
+	"............########....", // y=02: x=34..41
+	"............#########...", // y=03: x=34..42
+	".............#########..", // y=04: x=35..43
+	".............#########..", // y=05: x=35..43
+	".............#########..", // y=06: x=35..43
+	".............##########.", // y=07: x=35..44
+	".............##########.", // y=08: x=35..44
+	".............##########.", // y=09: x=35..44
+	".............##########.", // y=10: x=35..44
+	"#.............##########", // y=11: x=22, x=36..45
+	"#.............##########", // y=12: x=22, x=36..45
+	"#.............##########", // y=13: x=22, x=36..45
+	"#.............##########", // y=14: x=22, x=36..45
+	"#.............##########", // y=15: x=22, x=36..45
+	"#..............#########", // y=16: x=22, x=37..45
+	"#..............#########", // y=17: x=22, x=37..45
+	"#..............#########", // y=18: x=22, x=37..45
+	"#...............########", // y=19: x=22, x=38..45
+	"#...............########", // y=20: x=22, x=38..45
+	"#................#######", // y=21: x=22, x=39..45
+}
+
+func isElytraWingOuterBorder(mx, my int) bool {
+	if mx == 14 || mx == 23 || my == 2 || my == 21 {
+		return true
+	}
+	return elytraUVMask24x22[my-1][mx] != '#' ||
+		elytraUVMask24x22[my+1][mx] != '#' ||
+		elytraUVMask24x22[my][mx-1] != '#' ||
+		elytraUVMask24x22[my][mx+1] != '#'
+}
+
 func assembleCapeAndElytraSheet(front *image.NRGBA, dstW, dstH int) *image.NRGBA {
 	s := max(1, dstW/64)
 	fw, fh := 10*s, 16*s
@@ -363,30 +402,40 @@ func assembleCapeAndElytraSheet(front *image.NRGBA, dstW, dstH int) *image.NRGBA
 		}
 	}
 
-	// Matching Elytra wings in (22*s..46*s, 0..22*s)
-	for ey := range 20 * s {
-		for ex := range 10 * s {
-			ny := float64(ey) / float64(max(1, 20*s-1))
-			nx := float64(ex) / float64(max(1, 10*s-1))
-			if nx < (1.0-ny)*0.18 || (ny > 0.82 && nx > 1.0-(ny-0.82)*3.5) {
+	// Matching Elytra wings using official Mojang 64x32 UV layout (22*s..46*s, 0..22*s).
+	for y := range 22 * s {
+		my := y / s
+		for x := range 24 * s {
+			mx := x / s
+			if elytraUVMask24x22[my][mx] != '#' {
 				continue
 			}
-			sx := min(fw-1, max(0, (ex*fw)/(10*s)))
-			sy := min(fh-1, max(0, (ey*fh)/(20*s)))
-			c := front.NRGBAAt(sx, sy)
-			if ex == 0 || ex >= 10*s-s || ey < s || ey >= 19*s {
-				c = scaleBrightness(c, 0.84)
+			var c color.NRGBA
+			if mx >= 14 && my >= 2 {
+				wx := x - 14*s
+				wy := y - 2*s
+				sx := min(fw-1, max(0, (wx*fw)/(10*s)))
+				sy := min(fh-1, max(0, (wy*fh)/(20*s)))
+				c = front.NRGBAAt(sx, sy)
+				if isElytraWingOuterBorder(mx, my) {
+					c = scaleBrightness(c, 0.86)
+				}
+			} else {
+				var sx, sy int
+				if my <= 1 {
+					sx = min(fw-1, max(0, ((mx-9)*fw)/10))
+					sy = 0
+				} else if mx == 0 {
+					sx = 0
+					sy = min(fh-1, max(0, ((y-2*s)*fh)/(20*s)))
+				} else {
+					sx = fw - 1
+					sy = min(fh-1, max(0, ((y-2*s)*fh)/(20*s)))
+				}
+				c = scaleBrightness(front.NRGBAAt(sx, sy), 0.82)
 			}
 			c.A = 255
-			dst.SetNRGBA(24*s+ex, 2*s+ey, c)
-			dst.SetNRGBA(36*s+min(9*s-1, ex), 2*s+ey, scaleBrightness(c, 0.90))
-		}
-	}
-	for ey := range 2 * s {
-		for ex := range 10 * s {
-			c := scaleBrightness(front.NRGBAAt(min(fw-1, ex), 0), 0.88)
-			c.A = 255
-			dst.SetNRGBA(24*s+ex, ey, c)
+			dst.SetNRGBA(22*s+x, y, c)
 		}
 	}
 	return dst
@@ -403,22 +452,32 @@ func renderCapeFrontThumb(cape *image.NRGBA, targetW int) *image.NRGBA {
 	return skinpng.ScaleNearest(front, targetW, (targetW*16)/10)
 }
 
+// renderElytraWingsThumb renders the outer visible Elytra wing (x=36..45, y=2..21)
+// tilted at Minecraft's resting angle (0.2618 rad ≈ 15°) as a symmetrical rear twin-wing view.
 func renderElytraWingsThumb(cape *image.NRGBA, scale int) *image.NRGBA {
 	s := max(1, cape.Bounds().Dx()/64)
-	wing := image.NewNRGBA(image.Rect(0, 0, 12*s, 22*s))
-	for y := range 22 * s {
-		for x := range 12 * s {
-			wing.SetNRGBA(x, y, cape.NRGBAAt(22*s+x, y))
-		}
-	}
-	left := skinpng.ScaleNearest(wing, 12*scale, 22*scale)
-	canvas := image.NewNRGBA(image.Rect(0, 0, 24*scale, 22*scale))
-	for y := range 22 * scale {
-		for x := range 12 * scale {
-			c := left.NRGBAAt(x, y)
+	const theta = 0.2617994
+	cosT := math.Cos(theta)
+	sinT := math.Sin(theta)
+	cw, ch := 24*scale, 22*scale
+	canvas := image.NewNRGBA(image.Rect(0, 0, cw, ch))
+	for dy := range ch {
+		wy := 1.0 - float64(dy)/float64(scale)
+		for dx := range 12 * scale {
+			wx := float64(12*scale-dx)/float64(scale) - 5.0
+			lx := wx*cosT + wy*sinT
+			ly := -wx*sinT + wy*cosT
+			u := (1.0 - lx) / 12.0
+			v := (1.0 - ly) / 22.0
+			if u < 0 || u >= 1 || v < 0 || v >= 1 {
+				continue
+			}
+			tx := 36*s + min(10*s-1, max(0, int(math.Floor(u*float64(10*s)))))
+			ty := 2*s + min(20*s-1, max(0, int(math.Floor(v*float64(20*s)))))
+			c := cape.NRGBAAt(tx, ty)
 			if c.A > 0 {
-				canvas.SetNRGBA(x, y, c)
-				canvas.SetNRGBA(24*scale-1-x, y, c)
+				canvas.SetNRGBA(dx, dy, c)
+				canvas.SetNRGBA(cw-1-dx, dy, c)
 			}
 		}
 	}

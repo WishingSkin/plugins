@@ -78,6 +78,11 @@
   .layer-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .layer-controls select { min-height: 32px; font-size: 13px; padding: 4px 8px; }
   .color-dot { width: 14px; height: 14px; border-radius: 4px; border: 1px solid rgba(0,0,0,0.25); flex: none; }
+  .layer-dye-trigger { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 4px 10px; font-size: 13px; }
+  .layer-dye-trigger[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); }
+  .layer-dye-panel { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; padding-top: 8px; border-top: 1px dashed var(--border); }
+  .layer-dye-opt { display: inline-flex; align-items: center; justify-content: flex-start; gap: 6px; min-height: 28px; padding: 3px 7px; font-size: 12px; }
+  .layer-dye-opt.active { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
   .layer-actions { display: flex; gap: 4px; }
   .layer-actions button { min-height: 30px; padding: 4px 8px; font-size: 12px; }
   .preview-stage { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: center; padding: 14px; border-radius: var(--radius-ctl); background: var(--subtle); border: 1px solid var(--border); }
@@ -128,7 +133,7 @@
 
     <div id="panel-banner" style="display:grid;gap:12px">
       <div class="row">
-        <input id="give-input" type="text" style="flex:1;min-width:240px" placeholder="粘贴 /give 指令、NeedCoolShoes 链接或简写（如 blue:border-yellow,flow-cyan）" />
+        <input id="give-input" type="text" style="flex:1;min-width:240px" placeholder="粘贴 /give 指令、NeedCoolShoes 链接或简写（如 blue:border-black,flow-white）" />
         <button id="btn-parse-give" type="button">解析导入</button>
       </div>
 
@@ -206,7 +211,7 @@
             <option value="corner">四角金属角标</option>
           </select>
         </label>
-        <label>边框颜色<input id="border-color" type="color" value="#facc15" /></label>
+        <label>边框颜色<input id="border-color" type="color" value="#1d1d21" /></label>
         <label>中心像素徽章
           <select id="emblem-id"></select>
         </label>
@@ -262,12 +267,19 @@
   let patternMap = new Map();
   let dyeMap = new Map();
   let baseColor = 'blue';
-  let activeDye = 'yellow';
+  let activeDye = 'black';
   let activeCat = 'all';
   let layers = [
-    { pattern: 'border', color: 'yellow' },
+    { pattern: 'border', color: 'black' },
     { pattern: 'creeper', color: 'white' }
   ];
+  let openDyeRowIdx = -1;
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && openDyeRowIdx !== -1) {
+      openDyeRowIdx = -1;
+      renderLayerList();
+    }
+  });
   let lastResult = null;
   let hasSkinEditor = false;
   let renderSeq = 0;
@@ -488,33 +500,34 @@
         void renderCape();
       });
 
+      const curDye = dyeMap.get(layer.color);
+      const dyeTrigger = document.createElement('button');
+      dyeTrigger.type = 'button';
+      dyeTrigger.className = 'layer-dye-trigger';
+      dyeTrigger.setAttribute('aria-expanded', String(openDyeRowIdx === idx));
+      dyeTrigger.title = curDye ? `${curDye.label} (${curDye.hex})` : layer.color;
       const dot = document.createElement('span');
       dot.className = 'color-dot';
-      const curDye = dyeMap.get(layer.color);
-      dot.style.backgroundColor = curDye ? curDye.hex : '#ffffff';
-
-      const dyeSel = document.createElement('select');
-      for (const d of dyes) {
-        const opt = document.createElement('option');
-        opt.value = d.id;
-        opt.textContent = `${d.label} (${d.hex})`;
-        dyeSel.appendChild(opt);
-      }
-      dyeSel.value = layer.color;
-      dyeSel.addEventListener('change', () => {
-        layers[idx].color = dyeSel.value;
-        const nd = dyeMap.get(dyeSel.value);
-        dot.style.backgroundColor = nd ? nd.hex : '#ffffff';
-        void renderCape();
+      dot.style.backgroundColor = curDye ? curDye.hex : '#1d1d21';
+      const dyeLabel = document.createElement('span');
+      dyeLabel.textContent = curDye ? curDye.label : layer.color;
+      const caret = document.createElement('span');
+      caret.setAttribute('aria-hidden', 'true');
+      caret.textContent = '▾';
+      dyeTrigger.append(dot, dyeLabel, caret);
+      dyeTrigger.addEventListener('click', () => {
+        openDyeRowIdx = openDyeRowIdx === idx ? -1 : idx;
+        renderLayerList();
       });
 
-      controls.append(patSel, dot, dyeSel);
+      controls.append(patSel, dyeTrigger);
 
       const acts = document.createElement('div');
       acts.className = 'layer-actions';
       const upBtn = document.createElement('button');
       upBtn.type = 'button'; upBtn.textContent = '上移'; upBtn.disabled = idx === 0;
       upBtn.addEventListener('click', () => {
+        openDyeRowIdx = -1;
         [layers[idx - 1], layers[idx]] = [layers[idx], layers[idx - 1]];
         renderLayerList();
         void renderCape();
@@ -522,6 +535,7 @@
       const downBtn = document.createElement('button');
       downBtn.type = 'button'; downBtn.textContent = '下移'; downBtn.disabled = idx === layers.length - 1;
       downBtn.addEventListener('click', () => {
+        openDyeRowIdx = -1;
         [layers[idx], layers[idx + 1]] = [layers[idx + 1], layers[idx]];
         renderLayerList();
         void renderCape();
@@ -529,12 +543,41 @@
       const delBtn = document.createElement('button');
       delBtn.type = 'button'; delBtn.className = 'danger'; delBtn.textContent = '删除';
       delBtn.addEventListener('click', () => {
+        openDyeRowIdx = -1;
         layers.splice(idx, 1);
         renderLayerList();
         void renderCape();
       });
       acts.append(upBtn, downBtn, delBtn);
       row.append(thumb, controls, acts);
+
+      if (openDyeRowIdx === idx) {
+        const panel = document.createElement('div');
+        panel.className = 'layer-dye-panel';
+        panel.setAttribute('role', 'group');
+        panel.setAttribute('aria-label', '选择图层颜色');
+        for (const d of dyes) {
+          const optBtn = document.createElement('button');
+          optBtn.type = 'button';
+          optBtn.className = 'layer-dye-opt' + (d.id === layer.color ? ' active' : '');
+          optBtn.title = `${d.label} (${d.id} · ${d.hex})`;
+          const sw = document.createElement('span');
+          sw.className = 'color-dot';
+          sw.style.backgroundColor = d.hex;
+          const lbl = document.createElement('span');
+          lbl.textContent = d.label;
+          optBtn.append(sw, lbl);
+          optBtn.addEventListener('click', () => {
+            layers[idx].color = d.id;
+            openDyeRowIdx = -1;
+            renderLayerList();
+            void renderCape();
+          });
+          panel.appendChild(optBtn);
+        }
+        row.appendChild(panel);
+      }
+
       listEl.appendChild(row);
     });
     requestAnimationFrame(postResize);
@@ -612,6 +655,7 @@
   });
   document.getElementById('pat-search').addEventListener('input', renderPatternGrid);
   document.getElementById('btn-clear-layers').addEventListener('click', () => {
+    openDyeRowIdx = -1;
     layers = [];
     renderLayerList();
     void renderCape();

@@ -311,17 +311,42 @@ func TestCapeRenderBannerAndGradientBayerAllResolutions(t *testing.T) {
 			if img.NRGBAAt(2*s, 2*s).A != 255 {
 				t.Fatalf("cape front pixel transparent")
 			}
-			elytraFound := false
-			for y := 2 * s; y < 20*s && !elytraFound; y++ {
+			// Verify official Mojang Elytra UV silhouette:
+			// uvFront underside (24..33, 2..21) stays 100% transparent
+			for y := 2 * s; y < 22*s; y++ {
 				for x := 24 * s; x < 34*s; x++ {
-					if img.NRGBAAt(x, y).A == 255 {
-						elytraFound = true
-						break
+					if img.NRGBAAt(x, y).A != 0 {
+						t.Fatalf("expected transparent Elytra underside at (%d,%d), got alpha=%d", x, y, img.NRGBAAt(x, y).A)
 					}
 				}
 			}
-			if !elytraFound {
-				t.Fatalf("expected non-empty elytra wing pixels")
+			// uvBack outer visible wing face (36..45, 2..21) matches exact cut corners + left outer rim
+			if img.NRGBAAt(36*s, 2*s).A != 255 || img.NRGBAAt(45*s, 2*s).A != 0 ||
+				img.NRGBAAt(36*s, 21*s).A != 0 || img.NRGBAAt(45*s, 21*s).A != 255 ||
+				img.NRGBAAt(22*s, 12*s).A != 255 {
+				t.Fatalf("Elytra UV silhouette mismatch: (36,2)=%d (45,2)=%d (36,21)=%d (45,21)=%d (22,12)=%d",
+					img.NRGBAAt(36*s, 2*s).A, img.NRGBAAt(45*s, 2*s).A, img.NRGBAAt(36*s, 21*s).A, img.NRGBAAt(45*s, 21*s).A, img.NRGBAAt(22*s, 12*s).A)
+			}
+			// Verify 2D twin-wing Elytra preview is non-empty and symmetrical across both halves
+			epRaw, _ := base64.StdEncoding.DecodeString(out.ElytraPreview)
+			epImg, err := skinpng.DecodePNG(epRaw)
+			if err != nil {
+				t.Fatalf("decode elytra preview png: %v", err)
+			}
+			ew, eh := epImg.Bounds().Dx(), epImg.Bounds().Dy()
+			leftOpaque, rightOpaque := 0, 0
+			for y := range eh {
+				for x := range ew / 2 {
+					if epImg.NRGBAAt(x, y).A == 255 {
+						leftOpaque++
+					}
+					if epImg.NRGBAAt(ew-1-x, y).A == 255 {
+						rightOpaque++
+					}
+				}
+			}
+			if leftOpaque == 0 || leftOpaque != rightOpaque {
+				t.Fatalf("expected non-empty symmetrical Elytra preview, left=%d right=%d", leftOpaque, rightOpaque)
 			}
 		})
 	}
