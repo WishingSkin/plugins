@@ -83,11 +83,16 @@
   .msg.err { color: var(--danger); font-weight: 500; }
   .pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--accent-soft); color: var(--accent); }
   .pill.off { background: var(--panel); color: var(--muted); border: 1px solid var(--border); }
-  .ai-inline-row { display: flex; gap: 6px; align-items: center; }
-  .ai-inline-row input { flex: 1; min-width: 0; }
-  .ai-chips { display: flex; flex-wrap: wrap; gap: 4px; }
-  .ai-chip { min-height: 24px; padding: 2px 7px; font-size: 11px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border); }
-  .ai-chip:hover { border-color: var(--accent); color: var(--accent); }
+  .byok-box { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-ctl); background: var(--subtle); }
+  .byok-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+  .byok-fields { display: grid; gap: 8px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; }
+  .byok-key-row { display: flex; gap: 6px; align-items: center; }
+  .byok-key-row input { flex: 1; min-width: 0; }
+  .engine-tip { margin: 0; padding: 7px 9px; border-radius: var(--radius-ctl); background: var(--panel); border: 1px solid var(--border); font-size: 11px; color: var(--muted); line-height: 1.45; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chip { min-height: 24px; padding: 2px 8px; font-size: 11px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border); }
+  .chip:hover { border-color: var(--accent); color: var(--accent); }
   input[type="file"] { display: none; }
   .divider { height: 1px; background: var(--border); margin: 2px 0; }
 </style>
@@ -245,8 +250,8 @@
       </label>
 
       <div class="divider"></div>
-      <div style="display:grid;gap:8px;padding:10px;border:1px solid var(--border);border-radius:var(--radius-ctl);background:var(--subtle)">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+      <div class="byok-box">
+        <div class="byok-head">
           <div style="display:flex;align-items:center;gap:6px">
             <strong style="font-size:13px">AI 框选局部重绘</strong>
             <span id="ai-status-pill" class="pill off">检测中</span>
@@ -254,60 +259,60 @@
           <button id="btn-clear-sel" type="button" hidden style="min-height:26px;padding:2px 8px;font-size:12px">清除选区</button>
         </div>
         <span id="sel-info" class="sub">先点击工具栏“框选 AI (M)”在画布上框出要修改的区域</span>
+        <label class="field">重绘引擎
+          <select id="ai-engine"></select>
+        </label>
+        <p id="ai-engine-tip" class="engine-tip" hidden></p>
         <label class="field">局部重绘指令
           <input id="ai-prompt" type="text" maxlength="400" placeholder="例如：替换为金色皇家徽章 / 添加红色护目镜" />
         </label>
-        <div id="ai-byok-wrap" hidden style="display:grid;gap:8px">
+        <div id="ai-byok-wrap" hidden style="display:grid;gap:8px;padding-top:4px;border-top:1px solid var(--border)">
           <label class="check"><input id="ai-byok-enabled" type="checkbox" /> 使用自带 API Key (BYOK，不落盘)</label>
-          <div id="ai-byok-fields" hidden style="display:grid;gap:6px">
-            <label class="field">快捷预设
-              <select id="ai-byok-preset">
-                <option value="openai_images">OpenAI Images (/v1/images/edits)</option>
-                <option value="openai_chat_image">OpenAI Chat 多模态生图</option>
-                <option value="gemini">Google Gemini 原生</option>
-                <option value="custom">自定义中转站</option>
-              </select>
-            </label>
-            <label class="field">接口协议格式
-              <select id="ai-byok-format">
-                <option value="auto" selected>自动识别协议</option>
-                <option value="openai_images">OpenAI Images (/images/edits)</option>
-                <option value="openai_chat_image">OpenAI Chat 多模态</option>
-                <option value="gemini">Google Gemini 原生</option>
-              </select>
-            </label>
-            <label class="field" id="ai-reasoning-wrap">推理强度（可选，Chat 接口）
-              <select id="ai-byok-reasoning">
-                <option value="">自动（不传，推荐）</option>
-                <option value="none">关闭思考 (none)</option>
-                <option value="minimal">极低 (minimal)</option>
-                <option value="low">低（省时省费）</option>
-                <option value="medium">中（均衡）</option>
-                <option value="high">高 (high)</option>
-              </select>
-            </label>
-            <label class="field">API 地址（公网 HTTPS）
-              <input id="ai-byok-url" type="url" maxlength="2048" placeholder="https://api.openai.com/v1/images/edits" />
+          <div id="ai-byok-fields" class="byok-fields" hidden>
+            <p class="sub" style="font-size:11px">密钥仅在当前页面内存中使用，刷新即清空；仅允许公网 HTTPS 接口。</p>
+            <div class="grid-2">
+              <label class="field">快捷预设
+                <select id="ai-byok-preset"></select>
+              </label>
+              <label class="field">接口协议格式
+                <select id="ai-byok-format"></select>
+              </label>
+              <label class="field">响应方式
+                <select id="ai-byok-response-mode"></select>
+              </label>
+              <label class="field" id="ai-reasoning-wrap">推理强度（可选）
+                <select id="ai-byok-reasoning">
+                  <option value="">自动（不传，推荐）</option>
+                  <option value="none">关闭思考 (none)</option>
+                  <option value="minimal">极低 (minimal)</option>
+                  <option value="low">低（推荐省时省费）</option>
+                  <option value="medium">中（均衡）</option>
+                  <option value="high">高 (high)</option>
+                </select>
+              </label>
+            </div>
+            <label class="field">API 地址（HTTPS）
+              <input id="ai-byok-url" type="url" maxlength="2048" placeholder="https://api.openai.com/v1/chat/completions" />
             </label>
             <label class="field">模型名称
-              <div class="ai-inline-row">
-                <input id="ai-byok-model" type="text" list="ai-model-datalist" maxlength="160" placeholder="gpt-image-1（可选）" />
-                <button id="ai-fetch-models-btn" type="button">拉取模型</button>
+              <div class="byok-key-row">
+                <input id="ai-byok-model" type="text" list="ai-model-datalist" maxlength="160" placeholder="gpt-4o-mini" />
+                <button id="ai-fetch-models-btn" type="button">拉取模型列表</button>
               </div>
               <datalist id="ai-model-datalist"></datalist>
             </label>
-            <div id="ai-model-chips" class="ai-chips" hidden></div>
-            <label class="field">API Key（仅当前页面内存使用）
-              <div class="ai-inline-row">
+            <div id="ai-model-chips" class="chips" hidden></div>
+            <label class="field">API Key（不会持久化）
+              <div class="byok-key-row">
                 <input id="ai-byok-key" type="password" maxlength="4096" autocomplete="off" spellcheck="false" placeholder="sk-..." />
                 <button id="ai-toggle-key" type="button">显示</button>
-                <button id="ai-test-btn" type="button">测试连通</button>
+                <button id="ai-test-btn" type="button">测试接口连通性</button>
               </div>
             </label>
             <span id="ai-test-msg" class="msg"></span>
           </div>
         </div>
-        <button id="ai-redraw-btn" type="button">仅重绘框选区域 (AI)</button>
+        <button id="ai-redraw-btn" class="primary" type="button">仅重绘框选区域 (AI)</button>
         <span id="ai-msg" class="sub"></span>
       </div>
 
@@ -446,6 +451,7 @@
       info.textContent = '先点击工具栏“框选 AI (M)”在画布上框出要修改的区域';
       clr.hidden = true;
     }
+    if (typeof updateEditorEngineTip === 'function') updateEditorEngineTip();
   }
 
   let undoStack = [];
@@ -862,6 +868,14 @@
         tctx.globalAlpha = 1;
       }
       tctx.drawImage(skinCanvas, f.x, f.y, f.w, f.h, 0, 0, c.width, c.height);
+      if (selectionRect && selectionRect.x < f.x + f.w && selectionRect.x + selectionRect.w > f.x && selectionRect.y < f.y + f.h && selectionRect.y + selectionRect.h > f.y) {
+        tctx.save();
+        tctx.strokeStyle = '#0ea5e9';
+        tctx.lineWidth = 2;
+        tctx.setLineDash([4, 2]);
+        tctx.strokeRect(1, 1, c.width - 2, c.height - 2);
+        tctx.restore();
+      }
     }
 
     const af = faces[activeFace];
@@ -919,17 +933,20 @@
       octx.beginPath(); octx.moveTo(midX, 0); octx.lineTo(midX, ch); octx.stroke();
       octx.restore();
     }
-    if (selectionRect && tool !== 'select') {
+    if (selectionRect && !(shapeStart && shapeEnd && strokeMode === 'split' && tool === 'select')) {
       const sx0 = Math.max(f.x, selectionRect.x), sy0 = Math.max(f.y, selectionRect.y);
       const sx1 = Math.min(f.x + f.w, selectionRect.x + selectionRect.w);
       const sy1 = Math.min(f.y + f.h, selectionRect.y + selectionRect.h);
       if (sx1 > sx0 && sy1 > sy0) {
-        octx.save();
-        octx.strokeStyle = '#0ea5e9';
-        octx.lineWidth = 2;
-        octx.setLineDash([5, 3]);
-        octx.strokeRect((sx0 - f.x) * cell + 1, (sy0 - f.y) * cell + 1, (sx1 - sx0) * cell - 2, (sy1 - sy0) * cell - 2);
-        octx.restore();
+        drawSelectionHighlight(
+          octx,
+          (sx0 - f.x) * cell,
+          (sy0 - f.y) * cell,
+          (sx1 - sx0) * cell,
+          (sy1 - sy0) * cell,
+          selectionRect.w,
+          selectionRect.h
+        );
       }
     }
 
@@ -1010,27 +1027,73 @@
     if (shapeStart && shapeEnd && strokeMode === 'uv') {
       drawShapeOverlay(octx, shapeStart.px, shapeStart.py, shapeEnd.px, shapeEnd.py, zoom);
     } else if (selectionRect) {
-      octx.save();
-      octx.strokeStyle = '#0ea5e9';
-      octx.lineWidth = 2;
-      octx.setLineDash([5, 3]);
-      octx.strokeRect(selectionRect.x * zoom + 1, selectionRect.y * zoom + 1, selectionRect.w * zoom - 2, selectionRect.h * zoom - 2);
-      octx.restore();
+      drawSelectionHighlight(
+        octx,
+        selectionRect.x * zoom,
+        selectionRect.y * zoom,
+        selectionRect.w * zoom,
+        selectionRect.h * zoom,
+        selectionRect.w,
+        selectionRect.h
+      );
     }
   }
 
-  function drawShapeOverlay(octx, x0, y0, x1, y1, cell) {
-    octx.strokeStyle = tool === 'select' ? '#0ea5e9' : currentColor;
+  function drawSelectionHighlight(octx, x, y, w, h, pxW, pxH) {
+    octx.save();
+    octx.fillStyle = 'rgba(14, 165, 233, 0.22)';
+    octx.fillRect(x, y, w, h);
+    octx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+    octx.lineWidth = 2.5;
+    octx.strokeRect(x + 1, y + 1, Math.max(1, w - 2), Math.max(1, h - 2));
+    octx.strokeStyle = '#0ea5e9';
     octx.lineWidth = 2;
-    if (tool === 'rect' || tool === 'select') {
+    octx.setLineDash([6, 4]);
+    octx.strokeRect(x + 1, y + 1, Math.max(1, w - 2), Math.max(1, h - 2));
+    octx.setLineDash([]);
+    const hs = Math.min(8, Math.max(4, Math.min(w, h) / 4));
+    const corners = [
+      [x, y],
+      [x + w - hs, y],
+      [x, y + h - hs],
+      [x + w - hs, y + h - hs]
+    ];
+    for (const [cx, cy] of corners) {
+      octx.fillStyle = '#ffffff';
+      octx.fillRect(cx, cy, hs, hs);
+      octx.strokeStyle = '#0ea5e9';
+      octx.lineWidth = 1.5;
+      octx.strokeRect(cx, cy, hs, hs);
+    }
+    const label = pxW + '×' + pxH;
+    octx.font = '700 11px system-ui, sans-serif';
+    const tw = octx.measureText(label).width + 8;
+    const th = 16;
+    const bx = Math.max(0, Math.min(octx.canvas.width - tw, x + 2));
+    const by = y >= th + 2 ? y - th - 2 : Math.min(octx.canvas.height - th, y + 2);
+    octx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+    octx.fillRect(bx, by, tw, th);
+    octx.fillStyle = '#ffffff';
+    octx.textBaseline = 'middle';
+    octx.fillText(label, bx + 4, by + th / 2 + 0.5);
+    octx.restore();
+  }
+
+  function drawShapeOverlay(octx, x0, y0, x1, y1, cell) {
+    if (tool === 'select') {
+      const pxW = Math.abs(x1 - x0) + 1;
+      const pxH = Math.abs(y1 - y0) + 1;
+      drawSelectionHighlight(octx, Math.min(x0, x1) * cell, Math.min(y0, y1) * cell, pxW * cell, pxH * cell, pxW, pxH);
+      return;
+    }
+    octx.strokeStyle = currentColor;
+    octx.lineWidth = 2;
+    if (tool === 'rect') {
       const rx = Math.min(x0, x1) * cell;
       const ry = Math.min(y0, y1) * cell;
       const rw = (Math.abs(x1 - x0) + 1) * cell;
       const rh = (Math.abs(y1 - y0) + 1) * cell;
-      octx.save();
-      if (tool === 'select') octx.setLineDash([5, 3]);
       octx.strokeRect(rx + 1, ry + 1, rw - 2, rh - 2);
-      octx.restore();
     } else if (tool === 'line') {
       const pts = [];
       drawLinePixels(pts, x0, y0, x1, y1);
@@ -1464,48 +1527,250 @@
     previewBackEquip = e.target.value === 'elytra' ? 'elytra' : 'cape';
     pushPreview3D();
   });
-  const EDITOR_AI_PRESETS = {
-    openai_images: { url: 'https://api.openai.com/v1/images/edits', format: 'openai_images', model: 'gpt-image-1' },
-    openai_chat_image: { url: 'https://api.openai.com/v1/chat/completions', format: 'openai_chat_image', model: 'google/gemini-2.5-flash-image' },
-    gemini: { url: 'https://generativelanguage.googleapis.com/v1beta', format: 'gemini', model: 'gemini-2.5-flash-image' },
-    custom: { url: '', format: 'auto', model: '' }
+  const aiByokDrafts = {
+    structured_llm: { preset: 'custom', apiFormat: 'auto', responseMode: 'auto', reasoningEffort: '', apiUrl: '', model: '', apiKey: '' },
+    image_api: { preset: 'custom', apiFormat: 'auto', responseMode: 'auto', reasoningEffort: '', apiUrl: '', model: '', apiKey: '' }
+  };
+  let aiByokCurrentEngine = 'structured_llm';
+
+  const EDITOR_AI_PRESETS_BY_ENGINE = {
+    structured_llm: [
+      { id: 'custom', label: '自定义 / OpenAI Chat 兼容', format: 'auto', resp: 'auto', url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini' },
+      { id: 'openai_responses', label: 'OpenAI Responses API', format: 'openai_responses', resp: 'auto', url: 'https://api.openai.com/v1/responses', model: 'gpt-4o-mini' },
+      { id: 'anthropic', label: 'Anthropic Claude Messages', format: 'anthropic', resp: 'auto', url: 'https://api.anthropic.com/v1/messages', model: 'claude-sonnet-4-20250514' },
+      { id: 'gemini', label: 'Google Gemini 原生', format: 'gemini', resp: 'auto', url: 'https://generativelanguage.googleapis.com', model: 'gemini-2.5-flash' },
+      { id: 'deepseek', label: 'DeepSeek', format: 'openai_chat', resp: 'auto', url: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+      { id: 'openrouter', label: 'OpenRouter', format: 'openai_chat', resp: 'auto', url: 'https://openrouter.ai/api/v1/chat/completions', model: 'openai/gpt-4o-mini' }
+    ],
+    image_api: [
+      { id: 'custom', label: '自定义 / OpenAI Images 兼容', format: 'auto', resp: 'auto', url: 'https://api.openai.com/v1/images/edits', model: 'gpt-image-1' },
+      { id: 'openrouter_chat', label: 'OpenRouter / Chat 多模态生图', format: 'openai_chat_image', resp: 'auto', url: 'https://openrouter.ai/api/v1/chat/completions', model: 'google/gemini-2.5-flash-image' },
+      { id: 'gemini', label: 'Google Gemini 原生生图', format: 'gemini', resp: 'auto', url: 'https://generativelanguage.googleapis.com', model: 'gemini-2.5-flash-image' }
+    ]
   };
 
-  function collectEditorBYOK() {
-    if (!document.getElementById('ai-byok-enabled').checked) return null;
-    return {
-      enabled: true,
-      apiUrl: document.getElementById('ai-byok-url').value.trim(),
-      apiKey: document.getElementById('ai-byok-key').value.trim(),
-      model: document.getElementById('ai-byok-model').value.trim(),
+  const EDITOR_AI_FORMAT_OPTIONS = {
+    structured_llm: [
+      { value: 'auto', label: '自动识别协议' },
+      { value: 'openai_chat', label: 'OpenAI Chat (/chat/completions)' },
+      { value: 'openai_responses', label: 'OpenAI Responses (/responses)' },
+      { value: 'anthropic', label: 'Anthropic Messages (/messages)' },
+      { value: 'gemini', label: 'Google Gemini (:generateContent)' }
+    ],
+    image_api: [
+      { value: 'auto', label: '自动识别协议' },
+      { value: 'openai_images', label: 'OpenAI Images (/images/edits)' },
+      { value: 'openai_chat_image', label: 'OpenAI Chat 多模态生图 (/chat/completions)' },
+      { value: 'gemini', label: 'Google Gemini 原生' }
+    ]
+  };
+
+  const EDITOR_AI_RESPONSE_OPTIONS = {
+    structured_llm: [
+      { value: 'auto', label: '自动适配（JSON / 流式回退）' },
+      { value: 'sync', label: '标准非流式 JSON' },
+      { value: 'stream', label: 'SSE 流式响应' }
+    ],
+    image_api: [
+      { value: 'auto', label: '自动适配（Base64 / URL / 二进制 / 流式）' },
+      { value: 'sync', label: '标准非流式响应' },
+      { value: 'b64_json', label: '优先请求 b64_json' },
+      { value: 'url', label: '优先请求图片 URL' },
+      { value: 'stream', label: 'SSE 流式响应' }
+    ]
+  };
+
+  function isEditorBYOKSupportedEngine(id) {
+    return id === 'structured_llm' || id === 'image_api';
+  }
+
+  function getEditorEnginesList() {
+    if (Array.isArray(aiConfigState.engines) && aiConfigState.engines.length > 0) {
+      return aiConfigState.engines;
+    }
+    return [
+      {
+        id: 'structured_llm',
+        label: '纯文本 AI 像素网格重绘 (LLM)',
+        configured: false,
+        hint: '直接输出精确到单像素的 JSON 调色板网格（≤1024 px），边缘锐利无模糊，可与 AI 皮肤工坊共用同一文本模型与中转站。'
+      },
+      {
+        id: 'image_api',
+        label: '云端图像局部重绘 (Image API)',
+        configured: !!aiConfigState.configured,
+        hint: '通过图像编辑模型重绘选区参考图后量化回填，适合复杂花纹与大面积选区。'
+      }
+    ];
+  }
+
+  function saveCurrentEditorBYOKDraft() {
+    if (!isEditorBYOKSupportedEngine(aiByokCurrentEngine)) return;
+    aiByokDrafts[aiByokCurrentEngine] = {
+      preset: document.getElementById('ai-byok-preset').value || 'custom',
       apiFormat: document.getElementById('ai-byok-format').value || 'auto',
-      reasoningEffort: document.getElementById('ai-byok-reasoning').value || ''
+      responseMode: document.getElementById('ai-byok-response-mode').value || 'auto',
+      reasoningEffort: document.getElementById('ai-byok-reasoning').value || '',
+      apiUrl: document.getElementById('ai-byok-url').value.trim(),
+      model: document.getElementById('ai-byok-model').value.trim(),
+      apiKey: document.getElementById('ai-byok-key').value
     };
   }
 
   function syncEditorReasoningVisibility() {
+    const eng = document.getElementById('ai-engine').value;
     const fmt = document.getElementById('ai-byok-format').value || 'auto';
-    document.getElementById('ai-reasoning-wrap').hidden = fmt === 'openai_images' || fmt === 'gemini';
+    document.getElementById('ai-reasoning-wrap').hidden = eng !== 'structured_llm' || fmt === 'gemini';
   }
 
-  document.getElementById('ai-byok-enabled').addEventListener('change', (e) => {
-    document.getElementById('ai-byok-fields').hidden = !e.target.checked;
+  function updateEditorEngineTip() {
+    const engId = document.getElementById('ai-engine').value;
+    const tip = document.getElementById('ai-engine-tip');
+    const info = getEditorEnginesList().find(e => e && e.id === engId);
+    if (!info || !info.hint) {
+      tip.hidden = true;
+      tip.textContent = '';
+      return;
+    }
+    let text = info.hint;
+    if (engId === 'structured_llm' && selectionRect) {
+      const px = selectionRect.w * selectionRect.h;
+      text += px > 1024
+        ? ` 当前选区 ${px} px，超出单次 1024 px 上限，请缩小选区或切换至 Image API。`
+        : ` 当前选区 ${px} / 1024 px。`;
+    }
+    tip.textContent = text;
+    tip.hidden = false;
+  }
+
+  function renderEditorBYOKControlsForEngine() {
+    const enabled = !!(aiConfigState.allowByok && document.getElementById('ai-byok-enabled').checked);
+    document.getElementById('ai-byok-fields').hidden = !enabled;
+    const eng = document.getElementById('ai-engine').value;
+    if (!enabled || !isEditorBYOKSupportedEngine(eng)) {
+      scheduleResize();
+      return;
+    }
+    const engineChanged = aiByokCurrentEngine !== eng;
+    aiByokCurrentEngine = eng;
+    const draft = aiByokDrafts[eng];
+
+    const fillSelect = (id, items, val) => {
+      const sel = document.getElementById(id);
+      sel.innerHTML = '';
+      for (const item of items) {
+        const opt = document.createElement('option');
+        opt.value = item.value ?? item.id;
+        opt.textContent = item.label;
+        sel.appendChild(opt);
+      }
+      if ([...sel.options].some(o => o.value === val)) sel.value = val;
+    };
+
+    fillSelect('ai-byok-preset', EDITOR_AI_PRESETS_BY_ENGINE[eng], draft.preset);
+    fillSelect('ai-byok-format', EDITOR_AI_FORMAT_OPTIONS[eng], draft.apiFormat);
+    fillSelect('ai-byok-response-mode', EDITOR_AI_RESPONSE_OPTIONS[eng], draft.responseMode);
+    document.getElementById('ai-byok-reasoning').value = draft.reasoningEffort || '';
     syncEditorReasoningVisibility();
+
+    const defPreset = EDITOR_AI_PRESETS_BY_ENGINE[eng][0];
+    document.getElementById('ai-byok-url').placeholder = defPreset.url;
+    document.getElementById('ai-byok-model').placeholder = (eng === 'image_api' && aiConfigState.defaultModel) ? aiConfigState.defaultModel : defPreset.model;
+    document.getElementById('ai-byok-url').value = draft.apiUrl;
+    document.getElementById('ai-byok-model').value = draft.model;
+    document.getElementById('ai-byok-key').value = draft.apiKey;
+    if (engineChanged) {
+      document.getElementById('ai-model-datalist').innerHTML = '';
+      const chips = document.getElementById('ai-model-chips');
+      chips.innerHTML = '';
+      chips.hidden = true;
+    }
+    document.getElementById('ai-test-msg').textContent = '';
+    document.getElementById('ai-test-msg').className = 'msg';
     scheduleResize();
+  }
+
+  function syncEditorEngineOptions() {
+    const byokOn = !!(aiConfigState.allowByok && document.getElementById('ai-byok-enabled').checked);
+    const engSel = document.getElementById('ai-engine');
+    const prev = engSel.value;
+    const engines = getEditorEnginesList();
+    engSel.innerHTML = '';
+    for (const eng of engines) {
+      const allowed = byokOn ? isEditorBYOKSupportedEngine(eng.id) : !!eng.configured;
+      if (!allowed) continue;
+      const opt = document.createElement('option');
+      opt.value = eng.id;
+      opt.textContent = eng.label + (byokOn && !eng.configured ? '（BYOK）' : '');
+      engSel.appendChild(opt);
+    }
+    const redrawBtn = document.getElementById('ai-redraw-btn');
+    if (engSel.options.length === 0) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = '管理员尚未启用任何重绘引擎';
+      engSel.appendChild(opt);
+      redrawBtn.disabled = true;
+    } else {
+      if (prev && [...engSel.options].some(o => o.value === prev)) {
+        engSel.value = prev;
+      } else if (aiConfigState.defaultEngine && [...engSel.options].some(o => o.value === aiConfigState.defaultEngine)) {
+        engSel.value = aiConfigState.defaultEngine;
+      }
+      redrawBtn.disabled = false;
+    }
+    updateEditorEngineTip();
+    renderEditorBYOKControlsForEngine();
+  }
+
+  function collectEditorBYOK(engineId) {
+    if (!(aiConfigState.allowByok && document.getElementById('ai-byok-enabled').checked)) return null;
+    saveCurrentEditorBYOKDraft();
+    const d = aiByokDrafts[engineId] || {};
+    const out = {
+      enabled: true,
+      apiUrl: (d.apiUrl || '').trim(),
+      apiKey: (d.apiKey || '').trim(),
+      model: (d.model || '').trim(),
+      apiFormat: d.apiFormat || 'auto',
+      responseMode: d.responseMode || 'auto'
+    };
+    if (engineId === 'structured_llm' && d.reasoningEffort) {
+      out.reasoningEffort = d.reasoningEffort;
+    }
+    return out;
+  }
+
+  document.getElementById('ai-engine').addEventListener('change', () => {
+    saveCurrentEditorBYOKDraft();
+    updateEditorEngineTip();
+    renderEditorBYOKControlsForEngine();
+  });
+  document.getElementById('ai-byok-enabled').addEventListener('change', () => {
+    saveCurrentEditorBYOKDraft();
+    syncEditorEngineOptions();
   });
   document.getElementById('ai-byok-preset').addEventListener('change', (e) => {
-    const p = EDITOR_AI_PRESETS[e.target.value];
+    const eng = document.getElementById('ai-engine').value;
+    const p = (EDITOR_AI_PRESETS_BY_ENGINE[eng] || []).find(item => item.id === e.target.value);
     if (!p) return;
-    if (p.url) document.getElementById('ai-byok-url').value = p.url;
     document.getElementById('ai-byok-format').value = p.format;
-    if (p.model) document.getElementById('ai-byok-model').value = p.model;
+    document.getElementById('ai-byok-response-mode').value = p.resp;
+    document.getElementById('ai-byok-url').value = p.url;
+    document.getElementById('ai-byok-model').value = p.model;
+    saveCurrentEditorBYOKDraft();
     syncEditorReasoningVisibility();
     scheduleResize();
   });
   document.getElementById('ai-byok-format').addEventListener('change', () => {
+    saveCurrentEditorBYOKDraft();
     syncEditorReasoningVisibility();
     scheduleResize();
   });
+  for (const fieldId of ['ai-byok-response-mode', 'ai-byok-reasoning', 'ai-byok-url', 'ai-byok-model', 'ai-byok-key']) {
+    document.getElementById(fieldId).addEventListener('input', () => saveCurrentEditorBYOKDraft());
+    document.getElementById(fieldId).addEventListener('change', () => saveCurrentEditorBYOKDraft());
+  }
   document.getElementById('ai-toggle-key').addEventListener('click', (e) => {
     const inp = document.getElementById('ai-byok-key');
     const showing = inp.type === 'text';
@@ -1515,87 +1780,103 @@
   document.getElementById('ai-fetch-models-btn').addEventListener('click', async () => {
     const msgEl = document.getElementById('ai-test-msg');
     const btn = document.getElementById('ai-fetch-models-btn');
-    const byok = collectEditorBYOK();
+    const engine = document.getElementById('ai-engine').value;
+    const byok = collectEditorBYOK(engine);
     if (!byok || !byok.apiUrl || !byok.apiKey) {
       msgEl.className = 'msg err';
-      msgEl.textContent = '请先勾选 BYOK 并填写 API 地址和 API Key';
+      msgEl.textContent = '请先勾选 BYOK 并填写 HTTPS API 地址和 API Key';
       return;
     }
     btn.disabled = true; btn.textContent = '拉取中…';
-    msgEl.className = 'msg'; msgEl.textContent = '正在拉取上游可用模型…';
+    msgEl.className = 'msg'; msgEl.textContent = '正在向上游查询可用模型列表…';
     const dl = document.getElementById('ai-model-datalist');
     const chips = document.getElementById('ai-model-chips');
     dl.innerHTML = ''; chips.innerHTML = ''; chips.hidden = true;
     try {
-      const res = await callPlugin('POST', '/ai/models', { byok }, 30000);
+      const res = await callPlugin('POST', '/ai/models', { engine, byok }, 65000);
       if (res.status !== 200 || !res.body || !Array.isArray(res.body.models)) {
         msgEl.className = 'msg err';
         msgEl.textContent = (res.body && res.body.error) || '拉取模型列表失败';
         return;
       }
       const models = res.body.models;
-      msgEl.className = 'msg ok';
-      msgEl.textContent = models.length ? ('共获取到 ' + models.length + ' 个可用模型') : '接口已连通，返回空列表';
+      msgEl.className = models.length ? 'msg ok' : 'msg';
+      msgEl.textContent = models.length
+        ? `已拉取 ${models.length} 个模型（可在输入框补全或点击下方快速填入）`
+        : '接口返回成功，但列表为空';
       for (const m of models) {
         const opt = document.createElement('option');
         opt.value = m;
         dl.appendChild(opt);
       }
-      for (const m of models.slice(0, 12)) {
+      for (const m of models.slice(0, 14)) {
         const chip = document.createElement('button');
         chip.type = 'button';
-        chip.className = 'ai-chip';
+        chip.className = 'chip';
         chip.textContent = m;
         chip.addEventListener('click', () => {
           document.getElementById('ai-byok-model').value = m;
+          saveCurrentEditorBYOKDraft();
         });
         chips.appendChild(chip);
       }
       chips.hidden = models.length === 0;
     } catch (err) {
       msgEl.className = 'msg err';
-      msgEl.textContent = (err && err.message) || '拉取模型超时';
+      msgEl.textContent = (err && err.message) || '拉取模型列表超时或失败';
     } finally {
-      btn.disabled = false; btn.textContent = '拉取模型';
+      btn.disabled = false; btn.textContent = '拉取模型列表';
       scheduleResize();
     }
   });
   document.getElementById('ai-test-btn').addEventListener('click', async () => {
     const msgEl = document.getElementById('ai-test-msg');
     const btn = document.getElementById('ai-test-btn');
-    const byok = collectEditorBYOK();
+    const engine = document.getElementById('ai-engine').value;
+    const byok = collectEditorBYOK(engine);
     if (!byok || !byok.apiUrl || !byok.apiKey) {
       msgEl.className = 'msg err';
-      msgEl.textContent = '请先勾选 BYOK 并填写 API 地址和 API Key';
+      msgEl.textContent = '请先勾选 BYOK 并填写 HTTPS API 地址和 API Key';
       return;
     }
     btn.disabled = true; btn.textContent = '测试中…';
-    msgEl.className = 'msg'; msgEl.textContent = '正在测试接口连通性…';
+    msgEl.className = 'msg'; msgEl.textContent = '正在验证接口连通性与响应解析…';
     try {
-      const res = await callPlugin('POST', '/ai/test', { byok }, 30000);
+      const res = await callPlugin('POST', '/ai/test', { engine, byok }, 65000);
       if (res.status !== 200 || !res.body) {
         msgEl.className = 'msg err';
-        msgEl.textContent = (res.body && res.body.error) || '连通性测试失败';
+        msgEl.textContent = (res.body && res.body.error) || '接口测试失败';
       } else if (!res.body.ok) {
         msgEl.className = 'msg err';
-        msgEl.textContent = '测试失败（' + (res.body.durationMs || 0) + ' ms）：' + (res.body.error || '未知错误');
+        msgEl.textContent = '测试未通过（' + (res.body.durationMs || 0) + ' ms）：' + (res.body.error || '未知错误');
       } else {
         msgEl.className = 'msg ok';
-        msgEl.textContent = (res.body.summary || '接口连通正常') + '（' + (res.body.durationMs || 0) + ' ms）';
+        msgEl.textContent = (res.body.summary || '测试通过') + '（' + (res.body.durationMs || 0) + ' ms）';
       }
     } catch (err) {
       msgEl.className = 'msg err';
-      msgEl.textContent = (err && err.message) || '连通性测试超时';
+      msgEl.textContent = (err && err.message) || '测试请求超时或失败';
     } finally {
-      btn.disabled = false; btn.textContent = '测试连通';
+      btn.disabled = false; btn.textContent = '测试接口连通性';
       scheduleResize();
     }
   });
   document.getElementById('ai-redraw-btn').addEventListener('click', async () => {
     const msgEl = document.getElementById('ai-msg');
+    const engine = document.getElementById('ai-engine').value;
+    if (!engine) {
+      msgEl.className = 'msg err';
+      msgEl.textContent = '当前没有可用的 AI 重绘引擎';
+      return;
+    }
     if (!selectionRect) {
       msgEl.className = 'msg err';
       msgEl.textContent = '请先使用“框选 AI (M)”工具在画布框选重绘区域';
+      return;
+    }
+    if (engine === 'structured_llm' && selectionRect.w * selectionRect.h > 1024) {
+      msgEl.className = 'msg err';
+      msgEl.textContent = `纯文本 LLM 单次最多重绘 1024 px（当前 ${selectionRect.w}×${selectionRect.h}=${selectionRect.w * selectionRect.h}），请缩小选区或切换至 Image API`;
       return;
     }
     const prompt = document.getElementById('ai-prompt').value.trim();
@@ -1605,20 +1886,29 @@
       return;
     }
     const payload = {
+      engine,
       kind: canvasKind,
       pngBase64: skinCanvas.toDataURL('image/png'),
       rect: selectionRect,
       prompt
     };
-    const byok = collectEditorBYOK();
+    const byok = collectEditorBYOK(engine);
     if (byok) {
+      if (!byok.apiUrl || !byok.apiKey) {
+        msgEl.className = 'msg err';
+        msgEl.textContent = '已开启 BYOK 模式，请先填写 HTTPS API 地址和 API Key';
+        return;
+      }
       payload.byok = byok;
     }
     const btn = document.getElementById('ai-redraw-btn');
     btn.disabled = true; btn.textContent = 'AI 重绘中…';
-    msgEl.className = 'msg'; msgEl.textContent = '正在请求上游模型仅重绘框选区域…';
+    msgEl.className = 'msg';
+    msgEl.textContent = engine === 'structured_llm'
+      ? '正在通过纯文本 LLM 生成选区像素网格…'
+      : '正在请求图像模型仅重绘框选区域…';
     try {
-      const res = await callPlugin('POST', '/ai/redraw', payload, 65000);
+      const res = await callPlugin('POST', '/ai/redraw', payload, 125000);
       if (res.status !== 200 || !res.body || !res.body.pngBase64) {
         msgEl.className = 'msg err';
         msgEl.textContent = (res.body && res.body.error) || 'AI 局部重绘失败';
@@ -1636,7 +1926,9 @@
         renderEditorViews();
         pushPreview3D();
         msgEl.className = 'msg ok';
-        msgEl.textContent = '已完成框选区域 AI 局部重绘（其余像素已严格保留，可随时撤销）';
+        msgEl.textContent = engine === 'structured_llm'
+          ? '已完成 LLM 像素网格局部重绘（选区外像素已严格保留，可随时撤销）'
+          : '已完成框选区域 AI 局部重绘（其余像素已严格保留，可随时撤销）';
       };
       updatedImg.src = 'data:image/png;base64,' + res.body.pngBase64;
     } catch (err) {
@@ -1773,14 +2065,12 @@
     }
     const byokWrap = document.getElementById('ai-byok-wrap');
     byokWrap.hidden = !aiConfigState.allowByok;
-    if (aiConfigState.defaultModel) {
-      document.getElementById('ai-byok-model').placeholder = aiConfigState.defaultModel;
-    }
     if (!aiConfigState.configured && aiConfigState.allowByok) {
       document.getElementById('ai-byok-enabled').checked = true;
-      document.getElementById('ai-byok-fields').hidden = false;
+    } else {
+      document.getElementById('ai-byok-enabled').checked = false;
     }
-    syncEditorReasoningVisibility();
+    syncEditorEngineOptions();
     scheduleResize();
   }
 

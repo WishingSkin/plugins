@@ -51,6 +51,7 @@
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--btn-text); }
   button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
   button.danger { color: var(--danger); border-color: var(--danger); }
+  button.danger-solid { background: var(--danger); border-color: var(--danger); color: #ffffff; }
   button:disabled { opacity: 0.55; cursor: not-allowed; }
   .code-box { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: var(--radius-ctl); background: var(--subtle); border: 1px solid var(--border); }
   .code-val { font: 700 20px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.14em; color: var(--accent); }
@@ -60,6 +61,11 @@
   .msg { margin: 0; font-size: 13px; color: var(--muted); }
   .msg.ok { color: var(--ok); }
   .msg.err { color: var(--danger); }
+  dialog.confirm-dialog { width: min(420px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); color: var(--ink); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25); }
+  dialog.confirm-dialog::backdrop { background: rgba(15, 23, 42, 0.45); backdrop-filter: blur(2px); }
+  dialog.confirm-dialog h3 { margin: 0 0 10px; font-size: 16px; font-weight: 600; font-family: var(--font-display); }
+  dialog.confirm-dialog p { margin: 0 0 18px; font-size: 14px; color: var(--muted); line-height: 1.6; }
+  .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 </style>
 </head>
 <body>
@@ -68,7 +74,7 @@
     <div class="row" style="justify-content:space-between">
       <div>
         <h2>群聊机器人绑定</h2>
-        <p class="muted">生成 10 分钟内有效的一次性绑定码，在 QQ / Discord / KOOK 群聊中向机器人发送 <code>/bind 绑定码</code> 完成关联。</p>
+        <p class="muted">生成 10 分钟内有效的一次性绑定码，在 QQ / Discord / KOOK 群聊中向机器人发送 <code>/ws bind 绑定码</code>（或 <code>/bind 绑定码</code>）完成关联。</p>
       </div>
       <button id="refresh-btn" type="button">刷新</button>
     </div>
@@ -94,15 +100,25 @@
 
   <section class="card">
     <h2>常用群聊指令</h2>
-    <p class="muted">绑定完成后即可直接在群聊或私聊中使用：<code>/checkin</code> 每日签到（与网页端共享防重锁）、<code>/profile</code> / <code>/points</code> 查询积分与角色数、<code>/render 角色名</code> 获取立绘与材质链接、<code>/unbind</code> 解除绑定。</p>
+    <p class="muted">绑定完成后即可直接在群聊或私聊中使用：<code>/checkin</code> 每日签到（与网页端共享防重锁）、<code>/profile</code> / <code>/points</code> 查询积分与角色数、<code>/render 角色名</code> 获取立绘与材质链接、<code>/unbind</code> 解除绑定。若使用 AstrBot 桥接插件，指令前缀为 <code>/ws</code>。</p>
   </section>
 </div>
+
+<dialog id="unlink-dialog" class="confirm-dialog" aria-labelledby="unlink-title">
+  <h3 id="unlink-title">确认解除绑定</h3>
+  <p id="unlink-desc"></p>
+  <div class="dialog-actions">
+    <button id="unlink-cancel" type="button">取消</button>
+    <button id="unlink-confirm" type="button" class="danger-solid">确认解绑</button>
+  </div>
+</dialog>
 
 <script>
 (() => {
   const reqMap = new Map();
   let seq = 0;
   let currentCode = '';
+  let pendingUnlink = null;
 
   function postResize() {
     window.parent.postMessage({
@@ -151,6 +167,31 @@
     });
   }
 
+  async function copyToClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // Fall through to legacy execCommand fallback inside sandboxed/HTTP iframes.
+      }
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return !!ok;
+    } catch {
+      return false;
+    }
+  }
+
   function setMsg(text, cls) {
     const el = document.getElementById('status-msg');
     el.textContent = text || '';
@@ -171,9 +212,66 @@
     currentCode = c.code;
     document.getElementById('code-val').textContent = c.code;
     const exp = c.expiresAt ? new Date(c.expiresAt * 1000).toLocaleString() : '';
-    document.getElementById('code-exp').textContent = '请在群聊发送：/bind ' + c.code + (exp ? '（有效期至 ' + exp + '，用后立即失效）' : '');
+    document.getElementById('code-exp').textContent = '请在群聊发送：/ws bind ' + c.code + (exp ? '（有效期至 ' + exp + '，用后立即失效）' : '');
     wrap.hidden = false;
   }
+
+  const unlinkDialog = document.getElementById('unlink-dialog');
+  const unlinkDesc = document.getElementById('unlink-desc');
+  const unlinkConfirmBtn = document.getElementById('unlink-confirm');
+  const unlinkCancelBtn = document.getElementById('unlink-cancel');
+
+  function openUnlinkConfirm(item) {
+    pendingUnlink = item;
+    const label = item.externalName ? (item.externalName + ' (' + item.externalId + ')') : item.externalId;
+    unlinkDesc.textContent = '确认解除 ' + platLabel(item.platform) + ' 账号「' + label + '」的绑定？解除后将无法在群聊中使用签到与查询指令。';
+    unlinkConfirmBtn.disabled = false;
+    unlinkCancelBtn.disabled = false;
+    unlinkConfirmBtn.textContent = '确认解绑';
+    if (typeof unlinkDialog.showModal === 'function') unlinkDialog.showModal();
+  }
+
+  unlinkCancelBtn.addEventListener('click', () => {
+    pendingUnlink = null;
+    unlinkDialog.close();
+  });
+  unlinkDialog.addEventListener('click', (e) => {
+    if (e.target === unlinkDialog && !unlinkConfirmBtn.disabled) {
+      pendingUnlink = null;
+      unlinkDialog.close();
+    }
+  });
+  unlinkDialog.addEventListener('cancel', () => {
+    if (unlinkConfirmBtn.disabled) return;
+    pendingUnlink = null;
+  });
+  unlinkConfirmBtn.addEventListener('click', async () => {
+    if (!pendingUnlink) return;
+    const item = pendingUnlink;
+    unlinkConfirmBtn.disabled = true;
+    unlinkCancelBtn.disabled = true;
+    unlinkConfirmBtn.textContent = '正在解绑…';
+    try {
+      const ur = await callPlugin('POST', '/unlink', { platform: item.platform, externalId: item.externalId });
+      if (ur.status === 200) {
+        pendingUnlink = null;
+        unlinkDialog.close();
+        setMsg('已解除绑定。', 'ok');
+        await refresh();
+      } else {
+        unlinkDialog.close();
+        setMsg((ur.body && ur.body.error) || '解绑失败', 'err');
+      }
+    } catch (err) {
+      unlinkDialog.close();
+      setMsg((err && err.message) || '解绑超时', 'err');
+    } finally {
+      pendingUnlink = null;
+      unlinkConfirmBtn.disabled = false;
+      unlinkCancelBtn.disabled = false;
+      unlinkConfirmBtn.textContent = '确认解绑';
+    }
+  });
 
   async function refresh() {
     try {
@@ -208,17 +306,7 @@
           btn.type = 'button';
           btn.className = 'danger';
           btn.textContent = '解绑';
-          btn.addEventListener('click', async () => {
-            btn.disabled = true;
-            const ur = await callPlugin('POST', '/unlink', { platform: item.platform, externalId: item.externalId });
-            if (ur.status === 200) {
-              setMsg('已解除绑定。', 'ok');
-              await refresh();
-            } else {
-              btn.disabled = false;
-              setMsg((ur.body && ur.body.error) || '解绑失败', 'err');
-            }
-          });
+          btn.addEventListener('click', () => openUnlinkConfirm(item));
           row.append(info, btn);
           box.appendChild(row);
         }
@@ -250,12 +338,10 @@
   });
   document.getElementById('copy-btn').addEventListener('click', async () => {
     if (!currentCode) return;
-    try {
-      await navigator.clipboard.writeText('/bind ' + currentCode);
-      setMsg('已复制 /bind 指令。', 'ok');
-    } catch {
-      setMsg('请手动复制绑定码：/bind ' + currentCode, '');
-    }
+    const cmd = '/ws bind ' + currentCode;
+    const ok = await copyToClipboard(cmd);
+    if (ok) setMsg('已复制指令：' + cmd, 'ok');
+    else setMsg('请手动复制绑定码：' + cmd, '');
   });
 
   window.parent.postMessage({ type: 'wishingskin:ready' }, '*');

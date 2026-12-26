@@ -186,3 +186,74 @@ func TestModelsURLNormalizationAndFetch(t *testing.T) {
 		t.Fatalf("expected redacted error on unauthorized models fetch, got %v", err)
 	}
 }
+
+func TestExtractJSONObjectAndCallTextProtocols(t *testing.T) {
+	fenced := "Sure!\n```json\n{\"palette\":{\"A\":\"#ff0000\",\".\":\"transparent\"},\"rows\":[\"A.\"]}\n```\nHope this helps."
+	got := ExtractJSONObject(fenced)
+	if got != `{"palette":{"A":"#ff0000",".":"transparent"},"rows":["A."]}` {
+		t.Fatalf("unexpected ExtractJSONObject: %q", got)
+	}
+
+	// OpenAI Chat: sanitized 400 fallback to stripped params + SSE response.
+	calls := 0
+	chatSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"message":"上游拒绝了本次请求：请求参数不被接受"}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"ok\\\":true\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"}\"}}]}\n\ndata: [DONE]\n\n"))
+	}))
+	defer chatSrv.Close()
+
+	txt, err := CallText(t.Context(), TextRequest{
+		APIURL:          chatSrv.URL + "/v1/chat/completions",
+		APIKey:          "sk-chat-test",
+		Model:           "gpt-6.3-astra",
+		APIFormat:       "openai_chat",
+		ResponseMode:    "auto",
+		ReasoningEffort: "low",
+		SystemPrompt:    "json only",
+		UserText:        "ping",
+		Client:          ClientOptions{StrictPublicHTTPS: true, AllowLoopbackForTest: true, Timeout: 5 * time.Second},
+	})
+	if err != nil || txt != `{"ok":true}` || calls != 2 {
+		t.Fatalf("CallText openai_chat failed: txt=%q calls=%d err=%v", txt, calls, err)
+	}
+
+	// OpenAI Responses, Anthropic, and Gemini JSON responses.
+	multiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/responses"):
+			_, _ = w.Write([]byte(`{"output":[{"content":[{"type":"output_text","text":"{\"src\":\"responses\"}"}]}]}`))
+		case strings.HasSuffix(r.URL.Path, "/messages"):
+			_, _ = w.Write([]byte(`{"content":[{"type":"text","text":"{\"src\":\"anthropic\"}"}]}`))
+		case strings.Contains(r.URL.Path, ":generateContent"):
+			_, _ = w.Write([]byte(`{"candidates":[{"content":{"parts":[{"text":"{\"src\":\"gemini\"}"}]}}]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer multiSrv.Close()
+
+	for _, tc := range []struct {
+		url, format, want string
+	}{
+		{multiSrv.URL + "/v1/responses", "openai_responses", `{"src":"responses"}`},
+		{multiSrv.URL + "/v1/messages", "anthropic", `{"src":"anthropic"}`},
+		{multiSrv.URL + "/v1beta", "gemini", `{"src":"gemini"}`},
+	} {
+		out, err := CallText(t.Context(), TextRequest{
+			APIURL:    tc.url,
+			APIKey:    "sk-multi",
+			APIFormat: tc.format,
+			UserText:  "hi",
+			Client:    ClientOptions{StrictPublicHTTPS: true, AllowLoopbackForTest: true, Timeout: 5 * time.Second},
+		})
+		if err != nil || out != tc.want {
+			t.Fatalf("CallText %s failed: got=%q want=%q err=%v", tc.format, out, tc.want, err)
+		}
+	}
+}

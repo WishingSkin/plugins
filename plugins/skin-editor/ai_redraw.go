@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,27 +29,59 @@ import (
 
 const (
 	maxRedrawUpstreamBytes = 16 << 20
-	redrawTimeout          = 60 * time.Second
+	maxLLMPatchPixels      = 1024
+	redrawTimeout          = 120 * time.Second
+
+	engineStructuredLLM = "structured_llm"
+	engineImageAPI      = "image_api"
 )
 
 // allowEditorBYOKLoopbackForTest may be enabled only inside package unit tests for httptest.
 var allowEditorBYOKLoopbackForTest bool
 
 type editorAIConfig struct {
+	DefaultEngine      string
+	LLMApiURL          string
+	LLMApiKey          string
+	LLMModel           string
+	LLMAPIFormat       string
+	LLMResponseMode    string
+	LLMReasoningEffort string
+	ImageApiURL        string
+	ImageApiKey        string
+	ImageModel         string
+	ImageAPIFormat     string
+	ImageResponseMode  string
+	// Active request fields populated when executing a specific engine.
 	APIURL          string
 	APIKey          string
 	Model           string
 	APIFormat       string
+	ResponseMode    string
 	ReasoningEffort string
+	Timeout         time.Duration
 	AllowBYOK       bool
 	AllowPrivate    bool
 	BYOKActive      bool
 }
 
+type engineAvailability struct {
+	ID         string `json:"id"`
+	Label      string `json:"label"`
+	Configured bool   `json:"configured"`
+	Hint       string `json:"hint"`
+}
+
 func parseEditorAIConfig(settings map[string]any) editorAIConfig {
 	cfg := editorAIConfig{
-		APIFormat: "auto",
-		AllowBYOK: true,
+		DefaultEngine:     "auto",
+		LLMAPIFormat:      airelay.LLMFormatAuto,
+		LLMResponseMode:   airelay.LLMRespAuto,
+		ImageAPIFormat:    "auto",
+		ImageResponseMode: "auto",
+		APIFormat:         "auto",
+		Timeout:           redrawTimeout,
+		AllowBYOK:         true,
 	}
 	if settings == nil {
 		return cfg
@@ -59,12 +92,56 @@ func parseEditorAIConfig(settings map[string]any) editorAIConfig {
 		}
 		return ""
 	}
-	cfg.APIURL = str("ai_api_url")
-	cfg.APIKey = str("ai_api_key")
-	cfg.Model = str("ai_model")
+	if d := strings.ToLower(str("default_engine")); d == engineStructuredLLM || d == engineImageAPI {
+		cfg.DefaultEngine = d
+	}
+	cfg.LLMApiURL = str("llm_api_url")
+	cfg.LLMApiKey = str("llm_api_key")
+	cfg.LLMModel = str("llm_model")
+	cfg.LLMAPIFormat = airelay.NormalizeLLMFormat(str("llm_api_format"))
+	cfg.LLMResponseMode = airelay.NormalizeLLMResponseMode(str("llm_response_mode"))
+	cfg.LLMReasoningEffort = airelay.NormalizeReasoningEffort(str("llm_reasoning_effort"))
+
+	// Image settings with backwards-compatible fallback to legacy ai_* keys.
+	cfg.ImageApiURL = str("image_api_url")
+	cfg.ImageApiKey = str("image_api_key")
+	cfg.ImageModel = str("image_model")
+	cfg.ImageAPIFormat = normalizeEditorAPIFormat(str("image_api_format"))
+	cfg.ImageResponseMode = normalizeImageResponseMode(str("image_response_mode"))
+	if cfg.ImageApiURL == "" {
+		cfg.ImageApiURL = str("ai_api_url")
+	}
+	if cfg.ImageApiKey == "" {
+		cfg.ImageApiKey = str("ai_api_key")
+	}
+	if cfg.ImageModel == "" {
+		cfg.ImageModel = str("ai_model")
+	}
+	if cfg.ImageAPIFormat == "auto" {
+		if lf := str("ai_api_format"); lf != "" {
+			cfg.ImageAPIFormat = normalizeEditorAPIFormat(lf)
+		}
+	}
+	if cfg.LLMReasoningEffort == "" {
+		cfg.LLMReasoningEffort = airelay.NormalizeReasoningEffort(str("ai_reasoning_effort"))
+	}
+
+	// Mirror into active legacy fields for helpers/tests.
+	cfg.APIURL = cfg.ImageApiURL
+	cfg.APIKey = cfg.ImageApiKey
+	cfg.Model = cfg.ImageModel
+	cfg.APIFormat = cfg.ImageAPIFormat
+	cfg.ResponseMode = cfg.ImageResponseMode
 	cfg.ReasoningEffort = airelay.NormalizeReasoningEffort(str("ai_reasoning_effort"))
-	if f := normalizeEditorAPIFormat(str("ai_api_format")); f != "" {
-		cfg.APIFormat = f
+
+	if v, ok := settings["timeout_seconds"].(float64); ok && v > 0 {
+		sec := int(v)
+		if sec < 15 {
+			sec = 15
+		} else if sec > 300 {
+			sec = 300
+		}
+		cfg.Timeout = time.Duration(sec) * time.Second
 	}
 	if v, ok := settings["allow_byok"].(bool); ok {
 		cfg.AllowBYOK = v
@@ -86,6 +163,15 @@ func normalizeEditorAPIFormat(raw string) string {
 	}
 }
 
+func normalizeImageResponseMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "sync", "b64_json", "url", "stream":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return "auto"
+	}
+}
+
 func resolveEditorAPIFormat(configured, rawURL string) string {
 	f := normalizeEditorAPIFormat(configured)
 	if f != "auto" {
@@ -100,6 +186,46 @@ func resolveEditorAPIFormat(configured, rawURL string) string {
 	default:
 		return "openai_images"
 	}
+}
+
+func editorEngines(cfg editorAIConfig) ([]engineAvailability, string) {
+	isLoop := func(raw string) bool {
+		u, err := url.Parse(strings.TrimSpace(raw))
+		if err != nil {
+			return false
+		}
+		h := strings.ToLower(u.Hostname())
+		return h == "localhost" || h == "127.0.0.1" || h == "::1"
+	}
+	llmReady := cfg.LLMApiURL != "" && (cfg.LLMApiKey != "" || isLoop(cfg.LLMApiURL) || cfg.AllowPrivate)
+	imgReady := cfg.ImageApiURL != "" && (cfg.ImageApiKey != "" || isLoop(cfg.ImageApiURL) || cfg.AllowPrivate)
+	list := []engineAvailability{
+		{
+			ID:         engineStructuredLLM,
+			Label:      "纯文本 AI 像素网格重绘 (LLM)",
+			Configured: llmReady,
+			Hint:       "直接输出精确到单像素的 JSON 调色板网格（≤1024 px），边缘锐利无模糊，可与 AI 皮肤工坊共用同一文本模型与中转站。",
+		},
+		{
+			ID:         engineImageAPI,
+			Label:      "云端图像局部重绘 (Image API)",
+			Configured: imgReady,
+			Hint:       "通过图像编辑模型重绘选区参考图后量化回填，适合复杂花纹与大面积选区。",
+		},
+	}
+	if cfg.DefaultEngine == engineStructuredLLM && llmReady {
+		return list, engineStructuredLLM
+	}
+	if cfg.DefaultEngine == engineImageAPI && imgReady {
+		return list, engineImageAPI
+	}
+	if llmReady {
+		return list, engineStructuredLLM
+	}
+	if imgReady {
+		return list, engineImageAPI
+	}
+	return list, engineStructuredLLM
 }
 
 func editorClientOptions(allowPrivate, strictPublic bool, timeout time.Duration) airelay.ClientOptions {
@@ -125,21 +251,40 @@ func redactEditorSecret(msg string, secrets ...string) string {
 
 func routeAIConfig(req sdk.RuntimeRequest) sdk.RuntimeResponse {
 	cfg := parseEditorAIConfig(req.Settings)
-	configured := cfg.APIURL != ""
+	engines, defaultEng := editorEngines(cfg)
+	anyConfigured := false
+	for _, e := range engines {
+		if e.Configured {
+			anyConfigured = true
+			break
+		}
+	}
 	return sdk.RuntimeResponse{
 		Status: 200,
 		Body: mustJSON(map[string]any{
-			"configured":      configured,
+			"engines":         engines,
+			"defaultEngine":   defaultEng,
+			"configured":      anyConfigured,
 			"allowByok":       cfg.AllowBYOK,
-			"defaultModel":    cfg.Model,
-			"apiFormat":       cfg.APIFormat,
+			"defaultModel":    cfg.ImageModel,
+			"apiFormat":       cfg.ImageAPIFormat,
 			"reasoningEffort": cfg.ReasoningEffort,
 			"presets":         airelay.Presets(),
 		}),
 	}
 }
 
-func resolveEditorDiscoveryFormat(configured, rawURL string) string {
+func resolveEditorDiscoveryFormat(engine, configured, rawURL string) string {
+	if engine == engineStructuredLLM {
+		switch airelay.ResolveLLMFormat(configured, rawURL) {
+		case airelay.LLMFormatAnthropic:
+			return "anthropic"
+		case airelay.LLMFormatGemini:
+			return "gemini"
+		default:
+			return "openai"
+		}
+	}
 	switch resolveEditorAPIFormat(configured, rawURL) {
 	case "gemini":
 		return "gemini"
@@ -148,16 +293,50 @@ func resolveEditorDiscoveryFormat(configured, rawURL string) string {
 	}
 }
 
-func resolveEditorActionConfig(req sdk.RuntimeRequest, byok *redrawBYOK, fallbackURL, fallbackKey, fallbackFormat string) (editorAIConfig, int, string) {
+func resolveSelectedEngine(cfg editorAIConfig, requested, apiFormatHint, apiURLHint string) string {
+	req := strings.ToLower(strings.TrimSpace(requested))
+	if req == engineStructuredLLM || req == engineImageAPI {
+		return req
+	}
+	fmtHint := strings.ToLower(strings.TrimSpace(apiFormatHint))
+	switch fmtHint {
+	case "openai_images", "openai_chat_image":
+		return engineImageAPI
+	case "openai_chat", "openai_responses", "anthropic":
+		return engineStructuredLLM
+	}
+	if strings.Contains(strings.ToLower(apiURLHint), "/images/") {
+		return engineImageAPI
+	}
+	if cfg.DefaultEngine == engineStructuredLLM || cfg.DefaultEngine == engineImageAPI {
+		return cfg.DefaultEngine
+	}
+	_, def := editorEngines(cfg)
+	return def
+}
+
+func resolveEditorActionConfig(req sdk.RuntimeRequest, requestedEngine string, byok *redrawBYOK, fallbackURL, fallbackKey, fallbackFormat string) (string, editorAIConfig, int, string) {
 	cfg := parseEditorAIConfig(req.Settings)
+	hintFmt := fallbackFormat
+	hintURL := fallbackURL
+	if byok != nil {
+		if strings.TrimSpace(byok.APIFormat) != "" {
+			hintFmt = byok.APIFormat
+		}
+		if strings.TrimSpace(byok.APIURL) != "" {
+			hintURL = byok.APIURL
+		}
+	}
+	engine := resolveSelectedEngine(cfg, requestedEngine, hintFmt, hintURL)
 	useBYOK := (byok != nil && byok.Enabled) || strings.TrimSpace(fallbackURL) != "" || strings.TrimSpace(fallbackKey) != ""
 	if useBYOK {
 		if !cfg.AllowBYOK {
-			return editorAIConfig{}, 403, "管理员未启用编辑器 BYOK"
+			return engine, editorAIConfig{}, 403, "管理员未启用编辑器 BYOK"
 		}
 		apiURL := strings.TrimSpace(fallbackURL)
 		apiKey := strings.TrimSpace(fallbackKey)
 		apiFmt := fallbackFormat
+		respMode := "auto"
 		model := ""
 		effort := ""
 		if byok != nil {
@@ -170,31 +349,55 @@ func resolveEditorActionConfig(req sdk.RuntimeRequest, byok *redrawBYOK, fallbac
 			if strings.TrimSpace(byok.APIFormat) != "" {
 				apiFmt = byok.APIFormat
 			}
+			if strings.TrimSpace(byok.ResponseMode) != "" {
+				respMode = byok.ResponseMode
+			}
 			model = strings.TrimSpace(byok.Model)
 			effort = byok.ReasoningEffort
 		}
 		if apiURL == "" || apiKey == "" {
-			return editorAIConfig{}, 400, "请填写 BYOK 接口地址和 API Key"
+			return engine, editorAIConfig{}, 400, "请填写 BYOK 接口地址和 API Key"
 		}
 		if _, _, err := validateEditorTargetURL(apiURL, false, true); err != nil {
-			return editorAIConfig{}, 400, err.Error()
+			return engine, editorAIConfig{}, 400, err.Error()
 		}
 		cfg.APIURL = apiURL
 		cfg.APIKey = apiKey
 		cfg.Model = model
-		cfg.APIFormat = normalizeEditorAPIFormat(apiFmt)
+		cfg.ResponseMode = respMode
 		cfg.ReasoningEffort = airelay.NormalizeReasoningEffort(effort)
+		if engine == engineStructuredLLM {
+			cfg.APIFormat = airelay.NormalizeLLMFormat(apiFmt)
+			cfg.LLMResponseMode = airelay.NormalizeLLMResponseMode(respMode)
+		} else {
+			cfg.APIFormat = normalizeEditorAPIFormat(apiFmt)
+			cfg.ImageResponseMode = normalizeImageResponseMode(respMode)
+		}
 		cfg.AllowPrivate = false
 		cfg.BYOKActive = true
-		return cfg, 0, ""
+		return engine, cfg, 0, ""
 	}
 	if !req.Principal.Admin {
-		return editorAIConfig{}, 403, "仅管理员可拉取或测试站点级默认接口"
+		return engine, editorAIConfig{}, 403, "仅管理员可拉取或测试站点级默认接口"
+	}
+	if engine == engineStructuredLLM {
+		cfg.APIURL = cfg.LLMApiURL
+		cfg.APIKey = cfg.LLMApiKey
+		cfg.Model = cfg.LLMModel
+		cfg.APIFormat = cfg.LLMAPIFormat
+		cfg.ResponseMode = cfg.LLMResponseMode
+		cfg.ReasoningEffort = cfg.LLMReasoningEffort
+	} else {
+		cfg.APIURL = cfg.ImageApiURL
+		cfg.APIKey = cfg.ImageApiKey
+		cfg.Model = cfg.ImageModel
+		cfg.APIFormat = cfg.ImageAPIFormat
+		cfg.ResponseMode = cfg.ImageResponseMode
 	}
 	if cfg.APIURL == "" {
-		return editorAIConfig{}, 400, "尚未配置站点 AI 接口地址"
+		return engine, editorAIConfig{}, 400, "尚未配置站点 AI 接口地址"
 	}
-	return cfg, 0, ""
+	return engine, cfg, 0, ""
 }
 
 func routeAIModels(ctx context.Context, req sdk.RuntimeRequest) sdk.RuntimeResponse {
@@ -202,6 +405,7 @@ func routeAIModels(ctx context.Context, req sdk.RuntimeRequest) sdk.RuntimeRespo
 		return errResp(401, "请先登录后拉取模型列表")
 	}
 	var body struct {
+		Engine    string      `json:"engine"`
 		APIURL    string      `json:"apiUrl"`
 		APIKey    string      `json:"apiKey"`
 		APIFormat string      `json:"apiFormat"`
@@ -210,11 +414,11 @@ func routeAIModels(ctx context.Context, req sdk.RuntimeRequest) sdk.RuntimeRespo
 	if len(req.Body) > 0 && json.Unmarshal(req.Body, &body) != nil {
 		return errResp(400, "请求参数无效")
 	}
-	cfg, status, errMsg := resolveEditorActionConfig(req, body.BYOK, body.APIURL, body.APIKey, body.APIFormat)
+	engine, cfg, status, errMsg := resolveEditorActionConfig(req, body.Engine, body.BYOK, body.APIURL, body.APIKey, body.APIFormat)
 	if status != 0 {
 		return errResp(status, errMsg)
 	}
-	format := resolveEditorDiscoveryFormat(cfg.APIFormat, cfg.APIURL)
+	format := resolveEditorDiscoveryFormat(engine, cfg.APIFormat, cfg.APIURL)
 	models, err := airelay.FetchUpstreamModels(ctx, cfg.APIURL, cfg.APIKey, format, editorClientOptions(cfg.AllowPrivate && !cfg.BYOKActive, cfg.BYOKActive, 25*time.Second))
 	if err != nil {
 		return errResp(400, redactEditorSecret(err.Error(), cfg.APIKey))
@@ -230,6 +434,7 @@ func routeAITest(ctx context.Context, req sdk.RuntimeRequest) sdk.RuntimeRespons
 		return errResp(401, "请先登录后测试 AI 接口")
 	}
 	var body struct {
+		Engine    string      `json:"engine"`
 		APIURL    string      `json:"apiUrl"`
 		APIKey    string      `json:"apiKey"`
 		APIFormat string      `json:"apiFormat"`
@@ -238,18 +443,66 @@ func routeAITest(ctx context.Context, req sdk.RuntimeRequest) sdk.RuntimeRespons
 	if len(req.Body) > 0 && json.Unmarshal(req.Body, &body) != nil {
 		return errResp(400, "请求参数无效")
 	}
-	cfg, status, errMsg := resolveEditorActionConfig(req, body.BYOK, body.APIURL, body.APIKey, body.APIFormat)
+	engine, cfg, status, errMsg := resolveEditorActionConfig(req, body.Engine, body.BYOK, body.APIURL, body.APIKey, body.APIFormat)
 	if status != 0 {
 		return errResp(status, errMsg)
 	}
 	started := time.Now()
-	format := resolveEditorDiscoveryFormat(cfg.APIFormat, cfg.APIURL)
+	if engine == engineStructuredLLM {
+		probeCtx, cancel := context.WithTimeout(ctx, min(cfg.Timeout, 45*time.Second))
+		defer cancel()
+		reply, err := airelay.CallText(probeCtx, airelay.TextRequest{
+			APIURL:          cfg.APIURL,
+			APIKey:          cfg.APIKey,
+			Model:           cfg.Model,
+			APIFormat:       cfg.APIFormat,
+			ResponseMode:    cfg.LLMResponseMode,
+			ReasoningEffort: cfg.ReasoningEffort,
+			SystemPrompt:    `Reply ONLY with valid JSON object {"ok":true}.`,
+			UserText:        "ping",
+			Client:          editorClientOptions(cfg.AllowPrivate && !cfg.BYOKActive, cfg.BYOKActive, min(cfg.Timeout, 45*time.Second)),
+		})
+		if err != nil {
+			return sdk.RuntimeResponse{
+				Status: 200,
+				Body: mustJSON(map[string]any{
+					"ok":         false,
+					"engine":     engine,
+					"durationMs": time.Since(started).Milliseconds(),
+					"error":      redactEditorSecret(err.Error(), cfg.APIKey),
+				}),
+			}
+		}
+		if airelay.ExtractJSONObject(reply) == "" {
+			return sdk.RuntimeResponse{
+				Status: 200,
+				Body: mustJSON(map[string]any{
+					"ok":         false,
+					"engine":     engine,
+					"durationMs": time.Since(started).Milliseconds(),
+					"error":      "接口已连通，但模型未返回有效 JSON（可能不适合像素网格直绘）",
+				}),
+			}
+		}
+		return sdk.RuntimeResponse{
+			Status: 200,
+			Body: mustJSON(map[string]any{
+				"ok":         true,
+				"engine":     engine,
+				"durationMs": time.Since(started).Milliseconds(),
+				"summary":    "文本模型接口连通，JSON 像素网格协议校验正常",
+			}),
+		}
+	}
+
+	format := resolveEditorDiscoveryFormat(engine, cfg.APIFormat, cfg.APIURL)
 	models, err := airelay.FetchUpstreamModels(ctx, cfg.APIURL, cfg.APIKey, format, editorClientOptions(cfg.AllowPrivate && !cfg.BYOKActive, cfg.BYOKActive, 25*time.Second))
 	if err != nil {
 		return sdk.RuntimeResponse{
 			Status: 200,
 			Body: mustJSON(map[string]any{
 				"ok":         false,
+				"engine":     engine,
 				"durationMs": time.Since(started).Milliseconds(),
 				"error":      redactEditorSecret(err.Error(), cfg.APIKey),
 			}),
@@ -259,9 +512,10 @@ func routeAITest(ctx context.Context, req sdk.RuntimeRequest) sdk.RuntimeRespons
 		Status: 200,
 		Body: mustJSON(map[string]any{
 			"ok":         true,
+			"engine":     engine,
 			"durationMs": time.Since(started).Milliseconds(),
 			"modelCount": len(models),
-			"summary":    fmt.Sprintf("接口连通正常，检测到 %d 个可用模型", len(models)),
+			"summary":    fmt.Sprintf("图像接口连通正常，检测到 %d 个可用模型", len(models)),
 		}),
 	}
 }
@@ -279,6 +533,7 @@ type redrawBYOK struct {
 	APIKey          string `json:"apiKey"`
 	Model           string `json:"model"`
 	APIFormat       string `json:"apiFormat"`
+	ResponseMode    string `json:"responseMode"`
 	ReasoningEffort string `json:"reasoningEffort"`
 }
 
@@ -287,6 +542,7 @@ func routeAIRedraw(ctx context.Context, req sdk.RuntimeRequest) sdk.RuntimeRespo
 		return errResp(401, "请先登录后使用 AI 局部重绘")
 	}
 	var body struct {
+		Engine    string      `json:"engine"`
 		Kind      string      `json:"kind"` // "skin" | "cape"
 		PNGBase64 string      `json:"pngBase64"`
 		Rect      redrawRect  `json:"rect"`
@@ -338,6 +594,12 @@ func routeAIRedraw(ctx context.Context, req sdk.RuntimeRequest) sdk.RuntimeRespo
 	}
 
 	cfg := parseEditorAIConfig(req.Settings)
+	hintFmt, hintURL := "", ""
+	if body.BYOK != nil {
+		hintFmt = body.BYOK.APIFormat
+		hintURL = body.BYOK.APIURL
+	}
+	engine := resolveSelectedEngine(cfg, body.Engine, hintFmt, hintURL)
 	if body.BYOK != nil && body.BYOK.Enabled {
 		if !cfg.AllowBYOK {
 			return errResp(403, "管理员未启用编辑器 BYOK")
@@ -353,49 +615,79 @@ func routeAIRedraw(ctx context.Context, req sdk.RuntimeRequest) sdk.RuntimeRespo
 		cfg.APIURL = apiURL
 		cfg.APIKey = apiKey
 		cfg.Model = strings.TrimSpace(body.BYOK.Model)
-		cfg.APIFormat = normalizeEditorAPIFormat(body.BYOK.APIFormat)
+		cfg.ResponseMode = body.BYOK.ResponseMode
 		cfg.ReasoningEffort = airelay.NormalizeReasoningEffort(body.BYOK.ReasoningEffort)
+		if engine == engineStructuredLLM {
+			cfg.APIFormat = airelay.NormalizeLLMFormat(body.BYOK.APIFormat)
+			cfg.LLMResponseMode = airelay.NormalizeLLMResponseMode(body.BYOK.ResponseMode)
+		} else {
+			cfg.APIFormat = normalizeEditorAPIFormat(body.BYOK.APIFormat)
+			cfg.ImageResponseMode = normalizeImageResponseMode(body.BYOK.ResponseMode)
+		}
 		cfg.AllowPrivate = false
 		cfg.BYOKActive = true
-	} else if cfg.APIURL == "" {
-		return errResp(503, "管理员尚未配置 AI 局部重绘接口，请启用 BYOK 填入自己的 API Key")
-	}
-
-	// Build cropped target patch upscaled cleanly so image models see sharp pixel detail.
-	patch := image.NewNRGBA(image.Rect(0, 0, rc.W, rc.H))
-	for py := range rc.H {
-		for px := range rc.W {
-			patch.SetNRGBA(px, py, srcImg.NRGBAAt(rc.X+px, rc.Y+py))
+	} else {
+		if engine == engineStructuredLLM {
+			cfg.APIURL = cfg.LLMApiURL
+			cfg.APIKey = cfg.LLMApiKey
+			cfg.Model = cfg.LLMModel
+			cfg.APIFormat = cfg.LLMAPIFormat
+			cfg.ResponseMode = cfg.LLMResponseMode
+			cfg.ReasoningEffort = cfg.LLMReasoningEffort
+		} else {
+			cfg.APIURL = cfg.ImageApiURL
+			cfg.APIKey = cfg.ImageApiKey
+			cfg.Model = cfg.ImageModel
+			cfg.APIFormat = cfg.ImageAPIFormat
+			cfg.ResponseMode = cfg.ImageResponseMode
+		}
+		if cfg.APIURL == "" {
+			return errResp(503, "管理员尚未配置所选 AI 局部重绘接口，请切换引擎或启用 BYOK")
 		}
 	}
-	scaleFactor := max(4, min(32, 256/max(rc.W, rc.H)))
-	upscaled := skinpng.ScaleNearest(patch, rc.W*scaleFactor, rc.H*scaleFactor)
-	patchPNG, err := skinpng.EncodePNG(upscaled)
-	if err != nil {
-		return errResp(500, "准备选区参考图失败")
-	}
 
-	fullPrompt := fmt.Sprintf("Crisp unaliased Minecraft pixel-art region texture patch (%dx%d pixel grid scaled %dx). Strictly repaint this local %s UV region cleanly without background checkerboard or text artifacts. Requested edit: %s", rc.W, rc.H, scaleFactor, kind, prompt)
-
-	opCtx, cancel := context.WithTimeout(ctx, redrawTimeout)
+	opCtx, cancel := context.WithTimeout(ctx, cfg.Timeout)
 	defer cancel()
 
-	outBytes, err := callEditorUpstreamImage(opCtx, cfg, fullPrompt, patchPNG)
-	if err != nil {
-		return errResp(502, redactEditorSecret(err.Error(), cfg.APIKey))
+	var patchResult *image.NRGBA
+	if engine == engineStructuredLLM {
+		if rc.W*rc.H > maxLLMPatchPixels {
+			return errResp(400, fmt.Sprintf("纯文本 LLM 像素网格重绘单次最多支持 %d 像素（当前 %d×%d=%d），大面积选区请切换至云端图像 API", maxLLMPatchPixels, rc.W, rc.H, rc.W*rc.H))
+		}
+		patchResult, err = redrawPatchViaLLM(opCtx, cfg, srcImg, kind, rc, prompt)
+		if err != nil {
+			return errResp(502, redactEditorSecret(err.Error(), cfg.APIKey))
+		}
+	} else {
+		patch := image.NewNRGBA(image.Rect(0, 0, rc.W, rc.H))
+		for py := range rc.H {
+			for px := range rc.W {
+				patch.SetNRGBA(px, py, srcImg.NRGBAAt(rc.X+px, rc.Y+py))
+			}
+		}
+		scaleFactor := max(4, min(32, 256/max(rc.W, rc.H)))
+		upscaled := skinpng.ScaleNearest(patch, rc.W*scaleFactor, rc.H*scaleFactor)
+		patchPNG, err := skinpng.EncodePNG(upscaled)
+		if err != nil {
+			return errResp(500, "准备选区参考图失败")
+		}
+		fullPrompt := fmt.Sprintf("Crisp unaliased Minecraft pixel-art region texture patch (%dx%d pixel grid scaled %dx). Strictly repaint this local %s UV region cleanly without background checkerboard or text artifacts. Requested edit: %s", rc.W, rc.H, scaleFactor, kind, prompt)
+		outBytes, err := callEditorUpstreamImage(opCtx, cfg, fullPrompt, patchPNG)
+		if err != nil {
+			return errResp(502, redactEditorSecret(err.Error(), cfg.APIKey))
+		}
+		decodedOut, _, err := image.Decode(bytes.NewReader(outBytes))
+		if err != nil {
+			return errResp(502, "无法解码上游返回的图像")
+		}
+		patchResult = downsampleBoxMedian(skinpng.ToNRGBA(decodedOut), rc.W, rc.H)
 	}
-	decodedOut, _, err := image.Decode(bytes.NewReader(outBytes))
-	if err != nil {
-		return errResp(502, "无法解码上游返回的图像")
-	}
-	outNRGBA := skinpng.ToNRGBA(decodedOut)
-	downsampled := downsampleBoxMedian(outNRGBA, rc.W, rc.H)
 
 	// Composite strictly inside (rc.X, rc.Y, rc.W, rc.H), leaving every pixel outside untouched!
 	dst := skinpng.ToNRGBA(srcImg)
 	for py := range rc.H {
 		for px := range rc.W {
-			c := downsampled.NRGBAAt(px, py)
+			c := patchResult.NRGBAAt(px, py)
 			if c.A > 0 {
 				dst.SetNRGBA(rc.X+px, rc.Y+py, c)
 			} else {
@@ -410,10 +702,147 @@ func routeAIRedraw(ctx context.Context, req sdk.RuntimeRequest) sdk.RuntimeRespo
 	return sdk.RuntimeResponse{
 		Status: 200,
 		Body: mustJSON(map[string]any{
+			"engine":    engine,
 			"pngBase64": base64.StdEncoding.EncodeToString(finalPNG),
 			"rect":      rc,
 		}),
 	}
+}
+
+func encodeCurrentPatchGrid(src *image.NRGBA, rc redrawRect) (map[string]string, []string) {
+	const symbols = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz"
+	palette := map[string]string{".": "transparent"}
+	colorToSym := map[string]string{}
+	rows := make([]string, rc.H)
+	symIdx := 0
+	for py := range rc.H {
+		var sb strings.Builder
+		for px := range rc.W {
+			c := src.NRGBAAt(rc.X+px, rc.Y+py)
+			if c.A < 128 {
+				sb.WriteByte('.')
+				continue
+			}
+			hexCol := fmt.Sprintf("#%02X%02X%02X", c.R, c.G, c.B)
+			sym, ok := colorToSym[hexCol]
+			if !ok {
+				if symIdx < len(symbols) {
+					sym = string(symbols[symIdx])
+					symIdx++
+					colorToSym[hexCol] = sym
+					palette[sym] = hexCol
+				} else {
+					sym = string(symbols[0])
+				}
+			}
+			sb.WriteString(sym)
+		}
+		rows[py] = sb.String()
+	}
+	return palette, rows
+}
+
+func parseHexNRGBA(raw string) (color.NRGBA, bool) {
+	s := strings.TrimSpace(strings.ToLower(raw))
+	if s == "" || s == "transparent" || s == "none" {
+		return color.NRGBA{}, true
+	}
+	s = strings.TrimPrefix(s, "#")
+	switch len(s) {
+	case 3:
+		r, err1 := strconv.ParseUint(s[0:1]+s[0:1], 16, 8)
+		g, err2 := strconv.ParseUint(s[1:2]+s[1:2], 16, 8)
+		b, err3 := strconv.ParseUint(s[2:3]+s[2:3], 16, 8)
+		if err1 == nil && err2 == nil && err3 == nil {
+			return color.NRGBA{R: uint8(r), G: uint8(g), B: uint8(b), A: 255}, true
+		}
+	case 6:
+		r, err1 := strconv.ParseUint(s[0:2], 16, 8)
+		g, err2 := strconv.ParseUint(s[2:4], 16, 8)
+		b, err3 := strconv.ParseUint(s[4:6], 16, 8)
+		if err1 == nil && err2 == nil && err3 == nil {
+			return color.NRGBA{R: uint8(r), G: uint8(g), B: uint8(b), A: 255}, true
+		}
+	case 8:
+		r, err1 := strconv.ParseUint(s[0:2], 16, 8)
+		g, err2 := strconv.ParseUint(s[2:4], 16, 8)
+		b, err3 := strconv.ParseUint(s[4:6], 16, 8)
+		a, err4 := strconv.ParseUint(s[6:8], 16, 8)
+		if err1 == nil && err2 == nil && err3 == nil && err4 == nil {
+			return color.NRGBA{R: uint8(r), G: uint8(g), B: uint8(b), A: uint8(a)}, true
+		}
+	}
+	return color.NRGBA{}, false
+}
+
+func redrawPatchViaLLM(ctx context.Context, cfg editorAIConfig, src *image.NRGBA, kind string, rc redrawRect, prompt string) (*image.NRGBA, error) {
+	palette, rows := encodeCurrentPatchGrid(src, rc)
+	curJSON, _ := json.Marshal(map[string]any{"palette": palette, "rows": rows})
+
+	systemPrompt := `You are a Minecraft pixel-art region editor. Output ONLY a single valid JSON object (no markdown commentary) with schema:
+{"palette":{".":"transparent","A":"#RRGGBB",...},"rows":["...",...]}
+Rules:
+- "rows" MUST have exact height H strings, each string exact width W single-character symbols from "palette".
+- Use "." (mapped to "transparent") for transparent pixels; use crisp #RRGGBB hex colors with rich pixel-art shading for opaque pixels.
+- Keep characters strictly 1 byte ASCII symbols from palette.`
+
+	userText := fmt.Sprintf("Target region: %s UV rect (%dx%d at x=%d,y=%d).\nWidth W=%d, Height H=%d.\nCurrent pixels JSON: %s\nRequested edit: %s\nReturn ONLY the repainted %dx%d JSON object.",
+		kind, rc.W, rc.H, rc.X, rc.Y, rc.W, rc.H, string(curJSON), prompt, rc.W, rc.H)
+
+	rawReply, err := airelay.CallText(ctx, airelay.TextRequest{
+		APIURL:          cfg.APIURL,
+		APIKey:          cfg.APIKey,
+		Model:           cfg.Model,
+		APIFormat:       cfg.APIFormat,
+		ResponseMode:    cfg.LLMResponseMode,
+		ReasoningEffort: cfg.ReasoningEffort,
+		SystemPrompt:    systemPrompt,
+		UserText:        userText,
+		Client:          editorClientOptions(cfg.AllowPrivate && !cfg.BYOKActive, cfg.BYOKActive, cfg.Timeout),
+	})
+	if err != nil {
+		return nil, err
+	}
+	jsonText := airelay.ExtractJSONObject(rawReply)
+	if jsonText == "" {
+		return nil, errors.New("文本模型未返回有效像素网格 JSON")
+	}
+	var grid struct {
+		Palette map[string]string `json:"palette"`
+		Rows    []string          `json:"rows"`
+	}
+	if err := json.Unmarshal([]byte(jsonText), &grid); err != nil {
+		return nil, errors.New("解析文本模型像素网格 JSON 失败")
+	}
+	if len(grid.Rows) == 0 {
+		return nil, errors.New("文本模型返回的像素网格 rows 为空")
+	}
+	parsedPalette := map[string]color.NRGBA{".": {}}
+	for k, v := range grid.Palette {
+		if c, ok := parseHexNRGBA(v); ok {
+			parsedPalette[k] = c
+		}
+	}
+	out := image.NewNRGBA(image.Rect(0, 0, rc.W, rc.H))
+	for py := range rc.H {
+		var rowRunes []rune
+		if py < len(grid.Rows) {
+			rowRunes = []rune(grid.Rows[py])
+		}
+		for px := range rc.W {
+			sym := "."
+			if px < len(rowRunes) {
+				sym = string(rowRunes[px])
+			}
+			c, ok := parsedPalette[sym]
+			if !ok {
+				// Preserve existing pixel if model referenced an unknown symbol.
+				c = src.NRGBAAt(rc.X+px, rc.Y+py)
+			}
+			out.SetNRGBA(px, py, c)
+		}
+	}
+	return out, nil
 }
 
 func downsampleBoxMedian(src *image.NRGBA, dstW, dstH int) *image.NRGBA {
@@ -489,7 +918,7 @@ func callEditorUpstreamImage(ctx context.Context, cfg editorAIConfig, prompt str
 				endpoint += "/models/" + url.PathEscape(modelName) + ":generateContent"
 			}
 		}
-		client, err := newEditorSafeClient(endpoint, allowPrivate, strictPublic, redrawTimeout)
+		client, err := newEditorSafeClient(endpoint, allowPrivate, strictPublic, cfg.Timeout)
 		if err != nil {
 			return nil, err
 		}
@@ -515,7 +944,7 @@ func callEditorUpstreamImage(ctx context.Context, cfg editorAIConfig, prompt str
 
 	case "openai_chat_image":
 		endpoint := normalizeEditorEndpoint(cfg.APIURL, "/v1/chat/completions", "/chat/completions")
-		client, err := newEditorSafeClient(endpoint, allowPrivate, strictPublic, redrawTimeout)
+		client, err := newEditorSafeClient(endpoint, allowPrivate, strictPublic, cfg.Timeout)
 		if err != nil {
 			return nil, err
 		}
@@ -565,7 +994,7 @@ func callEditorUpstreamImage(ctx context.Context, cfg editorAIConfig, prompt str
 		if strings.HasSuffix(strings.ToLower(endpoint), "/images/generations") {
 			endpoint = endpoint[:len(endpoint)-len("/generations")] + "/edits"
 		}
-		client, err := newEditorSafeClient(endpoint, allowPrivate, strictPublic, redrawTimeout)
+		client, err := newEditorSafeClient(endpoint, allowPrivate, strictPublic, cfg.Timeout)
 		if err != nil {
 			return nil, err
 		}
@@ -651,7 +1080,7 @@ func decodeEditorImageResponse(ctx context.Context, status int, contentType stri
 		}
 	}
 	if imgURL != "" {
-		imgClient, err := newEditorSafeClient(imgURL, cfg.AllowPrivate && !cfg.BYOKActive, cfg.BYOKActive, redrawTimeout)
+		imgClient, err := newEditorSafeClient(imgURL, cfg.AllowPrivate && !cfg.BYOKActive, cfg.BYOKActive, cfg.Timeout)
 		if err != nil {
 			return nil, err
 		}

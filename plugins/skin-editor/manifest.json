@@ -2,35 +2,106 @@
   "manifest": {
     "id": "wishingskin.skin-editor",
     "name": "在线皮肤编辑器",
-    "description": "提供带 UV 分区标注网格、对称绘制与实时预览的 64×64 Minecraft 皮肤与 64×32 披风工作台，支持框选 AI 局部重绘、色板聚类与动作预览。",
+    "description": "提供带 UV 分区标注网格、对称绘制与实时预览的 64×64 Minecraft 皮肤与 64×32 披风工作台，支持框选 AI 局部重绘（纯文本 LLM 像素网格 & 云端图像 API）、色板聚类与动作预览。",
     "version": "0.2.1",
     "settingsNamespace": "wishingskin.skin-editor",
     "migrationVersion": 0,
     "permissions": ["routes.user", "user.frontend"],
     "settings": [
       {
-        "key": "ai_api_url",
-        "label": "AI 局部重绘接口地址",
+        "key": "default_engine",
+        "label": "默认局部重绘引擎",
+        "type": "text",
+        "default": "auto",
+        "description": "自动优先使用已配置的引擎；小面积像素精修推荐纯文本 LLM，大面积重绘推荐云端图像 API",
+        "options": [
+          { "value": "auto", "label": "自动选择已配置引擎" },
+          { "value": "structured_llm", "label": "纯文本 AI 像素网格重绘 (LLM)" },
+          { "value": "image_api", "label": "云端图像局部重绘 (Image API)" }
+        ]
+      },
+      {
+        "key": "llm_api_url",
+        "label": "文本模型 Chat API 地址",
+        "type": "text",
+        "default": "",
+        "description": "支持 OpenAI Chat (/chat/completions)、Responses (/responses)、Anthropic (/messages) 或 Google Gemini (:generateContent)"
+      },
+      {
+        "key": "llm_api_key",
+        "label": "文本模型 API Key",
+        "type": "secret",
+        "description": "站点管理员提供的文本模型密钥；留空且启用 BYOK 时可由玩家自带密钥"
+      },
+      {
+        "key": "llm_model",
+        "label": "文本模型名称",
+        "type": "text",
+        "default": "gpt-4o-mini",
+        "description": "如 gpt-4o-mini、deepseek-chat、claude-sonnet-4-20250514 或 gemini-2.5-flash"
+      },
+      {
+        "key": "llm_api_format",
+        "label": "文本模型接口协议",
+        "type": "text",
+        "default": "auto",
+        "options": [
+          { "value": "auto", "label": "自动识别协议" },
+          { "value": "openai_chat", "label": "OpenAI Chat Completions (/chat/completions)" },
+          { "value": "openai_responses", "label": "OpenAI Responses (/responses)" },
+          { "value": "anthropic", "label": "Anthropic Messages (/messages)" },
+          { "value": "gemini", "label": "Google Gemini (:generateContent)" }
+        ]
+      },
+      {
+        "key": "llm_response_mode",
+        "label": "文本模型响应方式",
+        "type": "text",
+        "default": "auto",
+        "options": [
+          { "value": "auto", "label": "自动适配（优先 JSON，必要时回退流式）" },
+          { "value": "sync", "label": "标准非流式 JSON" },
+          { "value": "stream", "label": "强制 SSE 流式读取" }
+        ]
+      },
+      {
+        "key": "llm_reasoning_effort",
+        "label": "文本模型推理强度",
+        "type": "text",
+        "default": "auto",
+        "description": "可选：控制支持推理强度的模型思考深度，遇上游拒绝将自动剥离重试",
+        "options": [
+          { "value": "auto", "label": "自动（不传，推荐）" },
+          { "value": "none", "label": "关闭思考 (none)" },
+          { "value": "minimal", "label": "极低 (minimal)" },
+          { "value": "low", "label": "低（推荐省时省费）" },
+          { "value": "medium", "label": "中（均衡）" },
+          { "value": "high", "label": "高 (high)" }
+        ]
+      },
+      {
+        "key": "image_api_url",
+        "label": "图像模型 API 地址",
         "type": "text",
         "default": "",
         "description": "支持 OpenAI Images (/v1/images/edits)、OpenAI Chat 多模态或 Google Gemini 图像编辑地址"
       },
       {
-        "key": "ai_api_key",
-        "label": "AI 局部重绘 API Key",
+        "key": "image_api_key",
+        "label": "图像模型 API Key",
         "type": "secret",
-        "description": "站点管理员统一提供的图像编辑密钥；留空且启用 BYOK 时可由玩家自带密钥"
+        "description": "站点管理员提供的图像编辑密钥；留空且启用 BYOK 时可由玩家自带密钥"
       },
       {
-        "key": "ai_model",
-        "label": "AI 局部重绘默认模型",
+        "key": "image_model",
+        "label": "图像模型名称",
         "type": "text",
-        "default": "",
-        "description": "如 gpt-image-1 或 gemini-2.5-flash-image；留空则按协议自动使用默认模型"
+        "default": "gpt-image-1",
+        "description": "如 gpt-image-1 或 gemini-2.5-flash-image；留空则按协议使用默认模型"
       },
       {
-        "key": "ai_api_format",
-        "label": "接口协议格式",
+        "key": "image_api_format",
+        "label": "图像模型接口协议",
         "type": "text",
         "default": "auto",
         "options": [
@@ -41,19 +112,24 @@
         ]
       },
       {
-        "key": "ai_reasoning_effort",
-        "label": "AI 推理强度（可选）",
+        "key": "image_response_mode",
+        "label": "图像模型响应方式",
         "type": "text",
         "default": "auto",
-        "description": "仅对支持 reasoning_effort 的多模态 Chat 接口生效，遇上游拒绝将自动剥离重试",
         "options": [
-          { "value": "auto", "label": "自动（不传，推荐）" },
-          { "value": "none", "label": "关闭思考 (none)" },
-          { "value": "minimal", "label": "极低 (minimal)" },
-          { "value": "low", "label": "低 (low)" },
-          { "value": "medium", "label": "中 (medium)" },
-          { "value": "high", "label": "高 (high)" }
+          { "value": "auto", "label": "自动适配（Base64 / URL / 二进制）" },
+          { "value": "sync", "label": "标准非流式响应" },
+          { "value": "b64_json", "label": "优先请求 b64_json" },
+          { "value": "url", "label": "优先请求图片 URL" },
+          { "value": "stream", "label": "SSE 流式解析" }
         ]
+      },
+      {
+        "key": "timeout_seconds",
+        "label": "单次 AI 重绘超时秒数",
+        "type": "number",
+        "default": 120,
+        "description": "有效范围 15–300 秒（推理模型建议 120–240 秒）"
       },
       {
         "key": "allow_byok",
@@ -67,7 +143,7 @@
         "label": "允许管理员接口访问内网地址",
         "type": "boolean",
         "default": false,
-        "description": "仅对后台保存的 ai_api_url 生效；BYOK 始终严格限制为公网 HTTPS"
+        "description": "仅对后台保存的站点接口生效；BYOK 始终严格限制为公网 HTTPS"
       }
     ]
   },

@@ -367,3 +367,129 @@ func TestAIModelsAndTestEndpoints(t *testing.T) {
 		t.Fatalf("expected redacted ok=false from /ai/test, got %s", string(failResp.Body))
 	}
 }
+
+func TestStructuredLLMPixelGridRedrawAndConfig(t *testing.T) {
+	allowEditorBYOKLoopbackForTest = true
+	defer func() { allowEditorBYOKLoopbackForTest = false }()
+
+	// Verify GET /ai/config returns both engines.
+	cfgResp := routeAIConfig(sdk.RuntimeRequest{
+		Settings: map[string]any{
+			"default_engine": "structured_llm",
+			"llm_api_url":    "https://relay.example/v1/chat/completions",
+			"llm_api_key":    "sk-llm",
+		},
+	})
+	var cfgPayload struct {
+		DefaultEngine string               `json:"defaultEngine"`
+		Configured    bool                 `json:"configured"`
+		Engines       []engineAvailability `json:"engines"`
+	}
+	if err := json.Unmarshal(cfgResp.Body, &cfgPayload); err != nil {
+		t.Fatal(err)
+	}
+	if !cfgPayload.Configured || cfgPayload.DefaultEngine != engineStructuredLLM || len(cfgPayload.Engines) != 2 {
+		t.Fatalf("unexpected unified /ai/config: %+v", cfgPayload)
+	}
+
+	// Mock LLM returning a 4x4 grid with red border and transparent inner pixel, plus JSON ping test.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		rawReq, _ := json.Marshal(req)
+		if strings.Contains(string(rawReq), `"ping"`) {
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"ok\":true}"}}]}`))
+			return
+		}
+		reply := `{"palette":{".":"transparent","R":"#FF0000","G":"#00FF00"},"rows":["RRRR","R..R","RGG.","RRRR"]}`
+		b, _ := json.Marshal(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": reply}}},
+		})
+		_, _ = w.Write(b)
+	}))
+	defer srv.Close()
+
+	// POST /ai/test for structured_llm.
+	pingResp := routeAITest(context.Background(), sdk.RuntimeRequest{
+		Principal: sdk.Principal{ID: 5},
+		Settings:  map[string]any{"allow_byok": true},
+		Body: mustJSON(map[string]any{
+			"engine": "structured_llm",
+			"byok": map[string]any{
+				"enabled":   true,
+				"apiUrl":    srv.URL + "/v1/chat/completions",
+				"apiKey":    "sk-llm-test",
+				"apiFormat": "openai_chat",
+			},
+		}),
+	})
+	if pingResp.Status != 200 || !strings.Contains(string(pingResp.Body), `"ok":true`) {
+		t.Fatalf("expected structured_llm /ai/test ok, got %d %s", pingResp.Status, string(pingResp.Body))
+	}
+
+	src := buildMannequinTemplate(false)
+	srcPNG, _ := skinpng.EncodePNG(src)
+	redrawResp := routeAIRedraw(context.Background(), sdk.RuntimeRequest{
+		Principal: sdk.Principal{ID: 5},
+		Settings:  map[string]any{"allow_byok": true},
+		Body: mustJSON(map[string]any{
+			"engine":    "structured_llm",
+			"kind":      "skin",
+			"pngBase64": base64.StdEncoding.EncodeToString(srcPNG),
+			"rect":      redrawRect{X: 8, Y: 8, W: 4, H: 4},
+			"prompt":    "绘制红框绿点徽记",
+			"byok": map[string]any{
+				"enabled":   true,
+				"apiUrl":    srv.URL + "/v1/chat/completions",
+				"apiKey":    "sk-llm-test",
+				"apiFormat": "openai_chat",
+			},
+		}),
+	})
+	if redrawResp.Status != 200 {
+		t.Fatalf("expected structured_llm redraw 200, got %d %s", redrawResp.Status, string(redrawResp.Body))
+	}
+	var out struct {
+		Engine    string `json:"engine"`
+		PNGBase64 string `json:"pngBase64"`
+	}
+	_ = json.Unmarshal(redrawResp.Body, &out)
+	if out.Engine != engineStructuredLLM {
+		t.Fatalf("expected engine=%s, got %q", engineStructuredLLM, out.Engine)
+	}
+	rawOut, _ := base64.StdEncoding.DecodeString(out.PNGBase64)
+	dst, _ := skinpng.DecodePNG(rawOut)
+	if dst.NRGBAAt(8, 8) != (color.NRGBA{255, 0, 0, 255}) {
+		t.Fatalf("expected red corner pixel, got %+v", dst.NRGBAAt(8, 8))
+	}
+	if dst.NRGBAAt(9, 9).A != 0 {
+		t.Fatalf("expected transparent inner pixel, got %+v", dst.NRGBAAt(9, 9))
+	}
+	if dst.NRGBAAt(9, 10) != (color.NRGBA{0, 255, 0, 255}) {
+		t.Fatalf("expected green pixel, got %+v", dst.NRGBAAt(9, 10))
+	}
+	if dst.NRGBAAt(0, 0) != src.NRGBAAt(0, 0) || dst.NRGBAAt(12, 12) != src.NRGBAAt(12, 12) {
+		t.Fatal("expected pixels outside rect untouched")
+	}
+
+	// Oversized region (>1024 px) rejected clearly.
+	tooBigResp := routeAIRedraw(context.Background(), sdk.RuntimeRequest{
+		Principal: sdk.Principal{ID: 5},
+		Settings:  map[string]any{"allow_byok": true},
+		Body: mustJSON(map[string]any{
+			"engine":    "structured_llm",
+			"kind":      "skin",
+			"pngBase64": base64.StdEncoding.EncodeToString(srcPNG),
+			"rect":      redrawRect{X: 0, Y: 0, W: 64, H: 64},
+			"prompt":    "重绘全身",
+			"byok": map[string]any{
+				"enabled": true,
+				"apiUrl":  srv.URL + "/v1/chat/completions",
+				"apiKey":  "sk-llm-test",
+			},
+		}),
+	})
+	if tooBigResp.Status != 400 || !strings.Contains(string(tooBigResp.Body), "1024") {
+		t.Fatalf("expected >1024px rejection, got %d %s", tooBigResp.Status, string(tooBigResp.Body))
+	}
+}
