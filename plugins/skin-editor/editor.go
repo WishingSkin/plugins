@@ -32,6 +32,10 @@ func handleRequest(ctx context.Context, req sdk.RuntimeRequest) (any, error) {
 		}, nil
 	case req.Method == http.MethodGet && req.Path == "/ai/config":
 		return routeAIConfig(req), nil
+	case req.Method == http.MethodPost && req.Path == "/ai/models":
+		return routeAIModels(ctx, req), nil
+	case req.Method == http.MethodPost && req.Path == "/ai/test":
+		return routeAITest(ctx, req), nil
 	case req.Method == http.MethodPost && req.Path == "/ai/redraw":
 		return routeAIRedraw(ctx, req), nil
 	default:

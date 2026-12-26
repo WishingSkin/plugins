@@ -87,6 +87,11 @@
   "externalName": "Steve",
   "text": "/checkin"
 }</code></pre>
+    <div class="row" style="justify-content:space-between;margin-top:4px">
+      <span class="muted">PowerShell 快速自测指令：</span>
+      <button id="copy-ps-btn" type="button">复制 PowerShell 示例</button>
+    </div>
+    <pre><code id="ps-sample">Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/api/plugins/wishingskin.bot-bridge/bot/command" -ContentType "application/json" -Body '{"secret":"&lt;bot_api_secret&gt;","platform":"qq","externalId":"123456789","text":"/help"}'</code></pre>
   </section>
 
   <section class="card">
@@ -223,6 +228,16 @@
   document.getElementById('clear-btn').addEventListener('click', async () => {
     await callPlugin('POST', '/admin/clear-logs');
     await refresh();
+  });
+  document.getElementById('copy-ps-btn').addEventListener('click', async () => {
+    const txt = document.getElementById('ps-sample').textContent || '';
+    const msgEl = document.getElementById('status-msg');
+    try {
+      await navigator.clipboard.writeText(txt);
+      msgEl.textContent = '已复制 PowerShell 测试命令。';
+    } catch {
+      msgEl.textContent = '请手动复制上方 PowerShell 示例。';
+    }
   });
 
   window.parent.postMessage({ type: 'wishingskin:ready' }, '*');

@@ -291,3 +291,79 @@ func TestAIConfigPresetsAndSanitized400SizeFallback(t *testing.T) {
 		t.Fatalf("expected outside pixel untouched")
 	}
 }
+
+func TestAIModelsAndTestEndpoints(t *testing.T) {
+	allowEditorBYOKLoopbackForTest = true
+	defer func() { allowEditorBYOKLoopbackForTest = false }()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer sk-editor-ok" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":{"message":"invalid sk-editor-ok"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"gpt-image-1"},{"id":"gemini-2.5-flash-image"}]}`))
+	}))
+	defer srv.Close()
+
+	// POST /ai/models succeeds with valid BYOK.
+	mResp := routeAIModels(context.Background(), sdk.RuntimeRequest{
+		Principal: sdk.Principal{ID: 12},
+		Settings:  map[string]any{"allow_byok": true},
+		Body: mustJSON(map[string]any{
+			"byok": map[string]any{
+				"enabled":   true,
+				"apiUrl":    srv.URL + "/v1/images/edits",
+				"apiKey":    "sk-editor-ok",
+				"apiFormat": "openai_images",
+			},
+		}),
+	})
+	if mResp.Status != 200 || !strings.Contains(string(mResp.Body), "gpt-image-1") {
+		t.Fatalf("expected /ai/models 200 with gpt-image-1, got %d %s", mResp.Status, string(mResp.Body))
+	}
+
+	// POST /ai/test returns ok=true with modelCount=2.
+	tResp := routeAITest(context.Background(), sdk.RuntimeRequest{
+		Principal: sdk.Principal{ID: 12},
+		Settings:  map[string]any{"allow_byok": true},
+		Body: mustJSON(map[string]any{
+			"byok": map[string]any{
+				"enabled":   true,
+				"apiUrl":    srv.URL + "/v1/images/edits",
+				"apiKey":    "sk-editor-ok",
+				"apiFormat": "openai_images",
+			},
+		}),
+	})
+	if tResp.Status != 200 || !strings.Contains(string(tResp.Body), `"ok":true`) || !strings.Contains(string(tResp.Body), `"modelCount":2`) {
+		t.Fatalf("expected /ai/test ok, got %d %s", tResp.Status, string(tResp.Body))
+	}
+
+	// Secret redaction & non-admin site config restriction.
+	denyResp := routeAIModels(context.Background(), sdk.RuntimeRequest{
+		Principal: sdk.Principal{ID: 12, Admin: false},
+		Settings:  map[string]any{"ai_api_url": srv.URL, "ai_api_key": "sk-site"},
+	})
+	if denyResp.Status != 403 {
+		t.Fatalf("expected non-admin site discovery 403, got %d", denyResp.Status)
+	}
+	failResp := routeAITest(context.Background(), sdk.RuntimeRequest{
+		Principal: sdk.Principal{ID: 12},
+		Settings:  map[string]any{"allow_byok": true},
+		Body: mustJSON(map[string]any{
+			"byok": map[string]any{
+				"enabled": true,
+				"apiUrl":  srv.URL + "/v1/images/edits",
+				"apiKey":  "sk-wrong",
+			},
+		}),
+	})
+	if strings.Contains(string(failResp.Body), "sk-wrong") || !strings.Contains(string(failResp.Body), `"ok":false`) {
+		t.Fatalf("expected redacted ok=false from /ai/test, got %s", string(failResp.Body))
+	}
+}

@@ -148,3 +148,41 @@ func TestEndpointAndImagePayloadHelpers(t *testing.T) {
 		t.Fatalf("expected url, got %q %q", b64, u)
 	}
 }
+
+func TestModelsURLNormalizationAndFetch(t *testing.T) {
+	if got := NormalizeOpenAIModelsURL("https://relay.example/v1/chat/completions"); got != "https://relay.example/v1/models" {
+		t.Fatalf("unexpected openai models url: %q", got)
+	}
+	if got := NormalizeAnthropicModelsURL("https://api.anthropic.com/v1/messages"); got != "https://api.anthropic.com/v1/models" {
+		t.Fatalf("unexpected anthropic models url: %q", got)
+	}
+	if got := NormalizeGeminiModelsURL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"); got != "https://generativelanguage.googleapis.com/v1beta/models" {
+		t.Fatalf("unexpected gemini models url: %q", got)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" || r.Header.Get("Authorization") != "Bearer sk-models" {
+			gotKey := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":{"message":"bad key ` + gotKey + `"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"gpt-image-1"},{"id":"gpt-4o-mini"},{"id":"gpt-image-1"}]}`))
+	}))
+	defer srv.Close()
+
+	models, err := FetchUpstreamModels(t.Context(), srv.URL+"/v1/images/edits", "sk-models", "openai", ClientOptions{
+		StrictPublicHTTPS:    true,
+		AllowLoopbackForTest: true,
+		Timeout:              5 * time.Second,
+	})
+	if err != nil || len(models) != 2 || models[0] != "gpt-4o-mini" || models[1] != "gpt-image-1" {
+		t.Fatalf("unexpected models result: %v err=%v", models, err)
+	}
+	if _, err := FetchUpstreamModels(t.Context(), srv.URL+"/v1/images/edits", "sk-wrong-secret", "openai", ClientOptions{
+		StrictPublicHTTPS:    true,
+		AllowLoopbackForTest: true,
+		Timeout:              5 * time.Second,
+	}); err == nil || strings.Contains(err.Error(), "sk-wrong-secret") || !strings.Contains(err.Error(), "[REDACTED]") {
+		t.Fatalf("expected redacted error on unauthorized models fetch, got %v", err)
+	}
+}

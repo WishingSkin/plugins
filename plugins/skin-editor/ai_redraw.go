@@ -139,6 +139,133 @@ func routeAIConfig(req sdk.RuntimeRequest) sdk.RuntimeResponse {
 	}
 }
 
+func resolveEditorDiscoveryFormat(configured, rawURL string) string {
+	switch resolveEditorAPIFormat(configured, rawURL) {
+	case "gemini":
+		return "gemini"
+	default:
+		return "openai"
+	}
+}
+
+func resolveEditorActionConfig(req sdk.RuntimeRequest, byok *redrawBYOK, fallbackURL, fallbackKey, fallbackFormat string) (editorAIConfig, int, string) {
+	cfg := parseEditorAIConfig(req.Settings)
+	useBYOK := (byok != nil && byok.Enabled) || strings.TrimSpace(fallbackURL) != "" || strings.TrimSpace(fallbackKey) != ""
+	if useBYOK {
+		if !cfg.AllowBYOK {
+			return editorAIConfig{}, 403, "管理员未启用编辑器 BYOK"
+		}
+		apiURL := strings.TrimSpace(fallbackURL)
+		apiKey := strings.TrimSpace(fallbackKey)
+		apiFmt := fallbackFormat
+		model := ""
+		effort := ""
+		if byok != nil {
+			if strings.TrimSpace(byok.APIURL) != "" {
+				apiURL = strings.TrimSpace(byok.APIURL)
+			}
+			if strings.TrimSpace(byok.APIKey) != "" {
+				apiKey = strings.TrimSpace(byok.APIKey)
+			}
+			if strings.TrimSpace(byok.APIFormat) != "" {
+				apiFmt = byok.APIFormat
+			}
+			model = strings.TrimSpace(byok.Model)
+			effort = byok.ReasoningEffort
+		}
+		if apiURL == "" || apiKey == "" {
+			return editorAIConfig{}, 400, "请填写 BYOK 接口地址和 API Key"
+		}
+		if _, _, err := validateEditorTargetURL(apiURL, false, true); err != nil {
+			return editorAIConfig{}, 400, err.Error()
+		}
+		cfg.APIURL = apiURL
+		cfg.APIKey = apiKey
+		cfg.Model = model
+		cfg.APIFormat = normalizeEditorAPIFormat(apiFmt)
+		cfg.ReasoningEffort = airelay.NormalizeReasoningEffort(effort)
+		cfg.AllowPrivate = false
+		cfg.BYOKActive = true
+		return cfg, 0, ""
+	}
+	if !req.Principal.Admin {
+		return editorAIConfig{}, 403, "仅管理员可拉取或测试站点级默认接口"
+	}
+	if cfg.APIURL == "" {
+		return editorAIConfig{}, 400, "尚未配置站点 AI 接口地址"
+	}
+	return cfg, 0, ""
+}
+
+func routeAIModels(ctx context.Context, req sdk.RuntimeRequest) sdk.RuntimeResponse {
+	if req.Principal.ID < 1 {
+		return errResp(401, "请先登录后拉取模型列表")
+	}
+	var body struct {
+		APIURL    string      `json:"apiUrl"`
+		APIKey    string      `json:"apiKey"`
+		APIFormat string      `json:"apiFormat"`
+		BYOK      *redrawBYOK `json:"byok"`
+	}
+	if len(req.Body) > 0 && json.Unmarshal(req.Body, &body) != nil {
+		return errResp(400, "请求参数无效")
+	}
+	cfg, status, errMsg := resolveEditorActionConfig(req, body.BYOK, body.APIURL, body.APIKey, body.APIFormat)
+	if status != 0 {
+		return errResp(status, errMsg)
+	}
+	format := resolveEditorDiscoveryFormat(cfg.APIFormat, cfg.APIURL)
+	models, err := airelay.FetchUpstreamModels(ctx, cfg.APIURL, cfg.APIKey, format, editorClientOptions(cfg.AllowPrivate && !cfg.BYOKActive, cfg.BYOKActive, 25*time.Second))
+	if err != nil {
+		return errResp(400, redactEditorSecret(err.Error(), cfg.APIKey))
+	}
+	return sdk.RuntimeResponse{
+		Status: 200,
+		Body:   mustJSON(map[string]any{"models": models}),
+	}
+}
+
+func routeAITest(ctx context.Context, req sdk.RuntimeRequest) sdk.RuntimeResponse {
+	if req.Principal.ID < 1 {
+		return errResp(401, "请先登录后测试 AI 接口")
+	}
+	var body struct {
+		APIURL    string      `json:"apiUrl"`
+		APIKey    string      `json:"apiKey"`
+		APIFormat string      `json:"apiFormat"`
+		BYOK      *redrawBYOK `json:"byok"`
+	}
+	if len(req.Body) > 0 && json.Unmarshal(req.Body, &body) != nil {
+		return errResp(400, "请求参数无效")
+	}
+	cfg, status, errMsg := resolveEditorActionConfig(req, body.BYOK, body.APIURL, body.APIKey, body.APIFormat)
+	if status != 0 {
+		return errResp(status, errMsg)
+	}
+	started := time.Now()
+	format := resolveEditorDiscoveryFormat(cfg.APIFormat, cfg.APIURL)
+	models, err := airelay.FetchUpstreamModels(ctx, cfg.APIURL, cfg.APIKey, format, editorClientOptions(cfg.AllowPrivate && !cfg.BYOKActive, cfg.BYOKActive, 25*time.Second))
+	if err != nil {
+		return sdk.RuntimeResponse{
+			Status: 200,
+			Body: mustJSON(map[string]any{
+				"ok":         false,
+				"durationMs": time.Since(started).Milliseconds(),
+				"error":      redactEditorSecret(err.Error(), cfg.APIKey),
+			}),
+		}
+	}
+	return sdk.RuntimeResponse{
+		Status: 200,
+		Body: mustJSON(map[string]any{
+			"ok":         true,
+			"durationMs": time.Since(started).Milliseconds(),
+			"modelCount": len(models),
+			"summary":    fmt.Sprintf("接口连通正常，检测到 %d 个可用模型", len(models)),
+		}),
+	}
+}
+
 type redrawRect struct {
 	X int `json:"x"`
 	Y int `json:"y"`

@@ -75,6 +75,8 @@
   "routes": [
     { "method": "GET", "path": "/templates", "access": "user" },
     { "method": "GET", "path": "/ai/config", "access": "user" },
+    { "method": "POST", "path": "/ai/models", "access": "user" },
+    { "method": "POST", "path": "/ai/test", "access": "user" },
     { "method": "POST", "path": "/ai/redraw", "access": "user" }
   ],
   "userFrontends": [
