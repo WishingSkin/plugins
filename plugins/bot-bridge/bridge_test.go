@@ -166,7 +166,14 @@ func TestBotBridgeLinkLifecycleAndCommands(t *testing.T) {
 		Data: data,
 		Body: mustJSON(map[string]any{"secret": "bot-secret-xyz", "platform": "qq", "externalId": "1001", "text": "/render Alice"}),
 	})
-	if rnd.Status != 200 || !strings.Contains(string(rnd.Body), "https://skin.example.com/textures/aaaa1111") || !strings.Contains(string(rnd.Body), "wishingskin.render-card") {
+	var rndBody struct {
+		OK   bool              `json:"ok"`
+		URLs map[string]string `json:"urls"`
+	}
+	if rnd.Status != 200 || json.Unmarshal(rnd.Body, &rndBody) != nil || !rndBody.OK ||
+		rndBody.URLs["skinTexture"] != "https://skin.example.com/textures/aaaa1111" ||
+		rndBody.URLs["fullRender"] != "https://skin.example.com/api/plugins/wishingskin.render-card/body?name=Alice&scale=12" ||
+		rndBody.URLs["headRender"] != "https://skin.example.com/api/plugins/wishingskin.render-card/avatar?name=Alice&size=256" {
 		t.Fatalf("render failed: %d %s", rnd.Status, string(rnd.Body))
 	}
 

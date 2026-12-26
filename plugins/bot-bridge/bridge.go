@@ -474,7 +474,7 @@ func routeBotCommand(ctx context.Context, cfg bridgeConfig, req sdk.RuntimeReque
 		}
 		hc, err := hostclient.FromEnv()
 		if err != nil {
-			return errResp(503, "host api unavailable")
+			return errResp(503, "站点内部服务暂不可用")
 		}
 		res, err := hc.CheckinPoints(ctx, binding.UserID)
 		if err != nil {
@@ -507,7 +507,7 @@ func routeBotCommand(ctx context.Context, cfg bridgeConfig, req sdk.RuntimeReque
 		}
 		hc, err := hostclient.FromEnv()
 		if err != nil {
-			return errResp(503, "host api unavailable")
+			return errResp(503, "站点内部服务暂不可用")
 		}
 		u, err := hc.UserSummary(ctx, binding.UserID)
 		if err != nil {
@@ -546,7 +546,7 @@ func routeBotCommand(ctx context.Context, cfg bridgeConfig, req sdk.RuntimeReque
 		charName := args[0]
 		hc, err := hostclient.FromEnv()
 		if err != nil {
-			return errResp(503, "host api unavailable")
+			return errResp(503, "站点内部服务暂不可用")
 		}
 		ch, err := hc.CharacterByName(ctx, charName)
 		if err != nil {
@@ -560,10 +560,10 @@ func routeBotCommand(ctx context.Context, cfg bridgeConfig, req sdk.RuntimeReque
 		if site, err := hc.Site(ctx); err == nil {
 			baseURL = strings.TrimRight(strings.TrimSpace(site.PublicURL), "/")
 		}
-		escapedName := url.PathEscape(ch.Name)
+		escapedName := url.QueryEscape(ch.Name)
 		urls := map[string]string{
-			"fullRender": baseURL + "/api/plugins/" + url.PathEscape(cfg.RenderPluginID) + "/render/" + escapedName + "?view=full",
-			"headRender": baseURL + "/api/plugins/" + url.PathEscape(cfg.RenderPluginID) + "/render/" + escapedName + "?view=head",
+			"fullRender": baseURL + "/api/plugins/" + url.PathEscape(cfg.RenderPluginID) + "/body?name=" + escapedName + "&scale=12",
+			"headRender": baseURL + "/api/plugins/" + url.PathEscape(cfg.RenderPluginID) + "/avatar?name=" + escapedName + "&size=256",
 		}
 		if ch.SkinHash != "" {
 			urls["skinTexture"] = baseURL + "/textures/" + url.PathEscape(ch.SkinHash)
