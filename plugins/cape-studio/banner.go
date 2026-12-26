@@ -58,50 +58,52 @@ var vanillaDyes = []dyeColorInfo{
 	{ID: "pink", Label: "粉红色", Hex: "#F38BAA", NumID: 6, Color: color.NRGBA{243, 139, 170, 255}},
 }
 
-// Official Java Edition 1.21+ 42 addable banner patterns (34 loom + 8 item-unlocked).
+// Official Minecraft Wiki order (zh.minecraft.wiki/w/旗帜/Patterns & 旗帜图案):
+// 42 addable patterns = 32 loom + 10 item-unlocked.
+// ShortCode follows the official table (diagonal_right=rud, diagonal_up_right=rd).
 var vanillaPatterns = []bannerPatternInfo{
-	{ID: "border", ShortCode: "bo", Label: "边框", Category: "loom"},
-	{ID: "curly_border", ShortCode: "cbo", Label: "锯齿边框", Category: "loom"},
-	{ID: "stripe_top", ShortCode: "ts", Label: "顶部横条", Category: "loom"},
-	{ID: "stripe_bottom", ShortCode: "bs", Label: "底部横条", Category: "loom"},
-	{ID: "stripe_left", ShortCode: "ls", Label: "左侧竖条", Category: "loom"},
-	{ID: "stripe_right", ShortCode: "rs", Label: "右侧竖条", Category: "loom"},
-	{ID: "stripe_center", ShortCode: "cs", Label: "中轴竖条", Category: "loom"},
-	{ID: "stripe_middle", ShortCode: "ms", Label: "居中横条", Category: "loom"},
-	{ID: "stripe_downright", ShortCode: "drs", Label: "左上至右下斜条", Category: "loom"},
-	{ID: "stripe_downleft", ShortCode: "dls", Label: "右上至左下斜条", Category: "loom"},
-	{ID: "small_stripes", ShortCode: "ss", Label: "细竖条纹", Category: "loom"},
+	{ID: "stripe_bottom", ShortCode: "bs", Label: "底横条", Category: "loom"},
+	{ID: "stripe_top", ShortCode: "ts", Label: "顶横条", Category: "loom"},
+	{ID: "stripe_left", ShortCode: "ls", Label: "右竖条（视觉左）", Category: "loom"},
+	{ID: "stripe_right", ShortCode: "rs", Label: "左竖条（视觉右）", Category: "loom"},
+	{ID: "stripe_center", ShortCode: "cs", Label: "中竖条", Category: "loom"},
+	{ID: "stripe_middle", ShortCode: "ms", Label: "中横条", Category: "loom"},
+	{ID: "stripe_downright", ShortCode: "drs", Label: "右斜条", Category: "loom"},
+	{ID: "stripe_downleft", ShortCode: "dls", Label: "左斜条", Category: "loom"},
+	{ID: "small_stripes", ShortCode: "ss", Label: "竖条纹", Category: "loom"},
 	{ID: "cross", ShortCode: "cr", Label: "斜十字", Category: "loom"},
 	{ID: "straight_cross", ShortCode: "sc", Label: "正十字", Category: "loom"},
-	{ID: "diagonal_left", ShortCode: "ld", Label: "左上斜分", Category: "loom"},
-	{ID: "diagonal_right", ShortCode: "rd", Label: "右上斜分", Category: "loom"},
-	{ID: "diagonal_up_left", ShortCode: "lud", Label: "左下斜分", Category: "loom"},
-	{ID: "diagonal_up_right", ShortCode: "rud", Label: "右下斜分", Category: "loom"},
-	{ID: "half_horizontal", ShortCode: "hh", Label: "上半平分", Category: "loom"},
-	{ID: "half_horizontal_bottom", ShortCode: "hhb", Label: "下半平分", Category: "loom"},
-	{ID: "half_vertical", ShortCode: "vh", Label: "左半平分", Category: "loom"},
-	{ID: "half_vertical_right", ShortCode: "vhr", Label: "右半平分", Category: "loom"},
-	{ID: "square_top_left", ShortCode: "tl", Label: "左上角方块", Category: "loom"},
-	{ID: "square_top_right", ShortCode: "tr", Label: "右上角方块", Category: "loom"},
-	{ID: "square_bottom_left", ShortCode: "bl", Label: "左下角方块", Category: "loom"},
-	{ID: "square_bottom_right", ShortCode: "br", Label: "右下角方块", Category: "loom"},
-	{ID: "triangle_bottom", ShortCode: "bt", Label: "底部三角", Category: "loom"},
-	{ID: "triangle_top", ShortCode: "tt", Label: "顶部三角", Category: "loom"},
-	{ID: "triangles_bottom", ShortCode: "bts", Label: "底部锯齿", Category: "loom"},
-	{ID: "triangles_top", ShortCode: "tts", Label: "顶部锯齿", Category: "loom"},
-	{ID: "gradient", ShortCode: "gra", Label: "顶部渐变", Category: "loom"},
-	{ID: "gradient_up", ShortCode: "gru", Label: "底部渐变", Category: "loom"},
-	{ID: "bricks", ShortCode: "bri", Label: "砖墙纹理", Category: "loom"},
-	{ID: "circle", ShortCode: "mc", Label: "圆形徽章", Category: "loom"},
-	{ID: "rhombus", ShortCode: "mr", Label: "菱形徽章", Category: "loom"},
-	{ID: "creeper", ShortCode: "cre", Label: "苦力怕", Category: "item"},
-	{ID: "skull", ShortCode: "sku", Label: "骷髅", Category: "item"},
-	{ID: "flower", ShortCode: "flo", Label: "花朵", Category: "item"},
-	{ID: "mojang", ShortCode: "moj", Label: "Mojang 徽章", Category: "item"},
+	{ID: "diagonal_left", ShortCode: "ld", Label: "右上三角（视觉左上）", Category: "loom"},
+	{ID: "diagonal_right", ShortCode: "rud", Label: "左上三角（视觉右上）", Category: "loom"},
+	{ID: "diagonal_up_left", ShortCode: "lud", Label: "右下三角（视觉左下）", Category: "loom"},
+	{ID: "diagonal_up_right", ShortCode: "rd", Label: "左下三角（视觉右下）", Category: "loom"},
+	{ID: "half_vertical", ShortCode: "vh", Label: "右半方形（视觉左半）", Category: "loom"},
+	{ID: "half_vertical_right", ShortCode: "vhr", Label: "左半方形（视觉右半）", Category: "loom"},
+	{ID: "half_horizontal", ShortCode: "hh", Label: "上半方形", Category: "loom"},
+	{ID: "half_horizontal_bottom", ShortCode: "hhb", Label: "下半方形", Category: "loom"},
+	{ID: "square_bottom_left", ShortCode: "bl", Label: "右底方（视觉左下）", Category: "loom"},
+	{ID: "square_bottom_right", ShortCode: "br", Label: "左底方（视觉右下）", Category: "loom"},
+	{ID: "square_top_left", ShortCode: "tl", Label: "右顶方（视觉左上）", Category: "loom"},
+	{ID: "square_top_right", ShortCode: "tr", Label: "左顶方（视觉右上）", Category: "loom"},
+	{ID: "triangle_bottom", ShortCode: "bt", Label: "底三角", Category: "loom"},
+	{ID: "triangle_top", ShortCode: "tt", Label: "顶三角", Category: "loom"},
+	{ID: "triangles_bottom", ShortCode: "bts", Label: "底波纹", Category: "loom"},
+	{ID: "triangles_top", ShortCode: "tts", Label: "顶波纹", Category: "loom"},
+	{ID: "circle", ShortCode: "mc", Label: "圆形", Category: "loom"},
+	{ID: "rhombus", ShortCode: "mr", Label: "菱形", Category: "loom"},
+	{ID: "border", ShortCode: "bo", Label: "方框边", Category: "loom"},
+	{ID: "curly_border", ShortCode: "cbo", Label: "波纹边", Category: "item"},
+	{ID: "bricks", ShortCode: "bri", Label: "砖纹", Category: "item"},
+	{ID: "gradient", ShortCode: "gra", Label: "自上渐淡", Category: "loom"},
+	{ID: "gradient_up", ShortCode: "gru", Label: "自下渐淡", Category: "loom"},
+	{ID: "creeper", ShortCode: "cre", Label: "苦力怕盾徽", Category: "item"},
+	{ID: "skull", ShortCode: "sku", Label: "头颅盾徽", Category: "item"},
+	{ID: "flower", ShortCode: "flo", Label: "花朵盾徽", Category: "item"},
+	{ID: "mojang", ShortCode: "moj", Label: "Mojang徽标", Category: "item"},
 	{ID: "globe", ShortCode: "glb", Label: "地球", Category: "item"},
-	{ID: "piglin", ShortCode: "pig", Label: "猪灵鼻纹", Category: "item"},
-	{ID: "flow", ShortCode: "flw", Label: "涌流 (1.21)", Category: "item"},
-	{ID: "guster", ShortCode: "gus", Label: "旋风 (1.21)", Category: "item"},
+	{ID: "piglin", ShortCode: "pig", Label: "猪鼻", Category: "item"},
+	{ID: "flow", ShortCode: "flw", Label: "涡流", Category: "item"},
+	{ID: "guster", ShortCode: "gus", Label: "旋风", Category: "item"},
 }
 
 var patternAliases = map[string]string{
@@ -214,7 +216,6 @@ func parseNeedCoolShoesCode(code string) (string, []bannerLayer, bool) {
 	layers := make([]bannerLayer, 0, 16)
 	pos := 0
 	for pos < len(rest) && len(layers) < 16 {
-		// Try <colorChar><3-char shortCode> then <colorChar><2-char shortCode>.
 		dye, okC := dyeByNeedCoolShoesChar(rest[pos])
 		if !okC {
 			return "", nil, false
@@ -266,7 +267,6 @@ func parseBannerShareURL(trimmed string) (string, []bannerLayer, bool, error) {
 		if base, layers, ok := parseNeedCoolShoesCode(val); ok {
 			return base, layers, true, nil
 		}
-		// Comma-separated pattern-color list without base color
 		base, layers, pErr := parseBannerShorthand("white:" + val)
 		if pErr == nil {
 			return base, layers, true, nil
@@ -335,7 +335,6 @@ func parseBannerCommand(raw string) (string, []bannerLayer, error) {
 		return parseBannerShorthand(trimmed)
 	}
 
-	// Extract inner Patterns / banner_patterns array or brace objects
 	searchText := trimmed
 	if idx := strings.Index(strings.ToLower(trimmed), "banner_patterns"); idx >= 0 {
 		searchText = trimmed[idx:]
@@ -428,15 +427,14 @@ func renderBanner20x40(baseColorID string, layers []bannerLayer, clothTexture bo
 	return canvas
 }
 
-// applyClothWeave modulates pixel brightness gently (0.93..1.0) to evoke vanilla wool banner cloth.
+// applyClothWeave modulates pixel brightness gently (0.90..0.98) to echo vanilla banner_base.png (214..246).
 func applyClothWeave(img *image.NRGBA) {
 	for y := range bannerH {
 		for x := range bannerW {
-			// Deterministic linen grain: subtle cross-hatch without heavy noise
 			h := ((x*37 + y*17) ^ (x * y * 7)) & 7
-			factor := 0.93 + float64(h)*0.01 // 0.93 .. 1.00
+			factor := 0.90 + float64(h)*0.01 // 0.90 .. 0.97
 			if (x+y)%2 == 0 {
-				factor = min(1.0, factor+0.01)
+				factor = min(0.98, factor+0.01)
 			}
 			c := img.NRGBAAt(x, y)
 			img.SetNRGBA(x, y, color.NRGBA{
@@ -449,9 +447,7 @@ func applyClothWeave(img *image.NRGBA) {
 	}
 }
 
-// renderBannerToCapeFront converts a 20x40 banner into the cape front region matching output resolution.
-func renderBannerToCapeFront(baseColorID string, layers []bannerLayer, clothTexture bool, dstW int) *image.NRGBA {
-	src := renderBanner20x40(baseColorID, layers, clothTexture)
+func downsampleBanner20x40(src *image.NRGBA, dstW int) *image.NRGBA {
 	switch dstW {
 	case 128:
 		return downsampleBoxNRGBA(src, 20, 32)
@@ -460,6 +456,11 @@ func renderBannerToCapeFront(baseColorID string, layers []bannerLayer, clothText
 	default:
 		return downsampleBoxNRGBA(src, 10, 16)
 	}
+}
+
+// renderBannerToCapeFront converts a 20x40 banner into the cape front region matching output resolution.
+func renderBannerToCapeFront(baseColorID string, layers []bannerLayer, clothTexture bool, dstW int) *image.NRGBA {
+	return downsampleBanner20x40(renderBanner20x40(baseColorID, layers, clothTexture), dstW)
 }
 
 func downsampleBoxNRGBA(src *image.NRGBA, dstW, dstH int) *image.NRGBA {
@@ -513,56 +514,48 @@ func blendBannerPixel(dst *image.NRGBA, x, y int, c color.NRGBA, alpha float64) 
 	dst.SetNRGBA(x, y, color.NRGBA{R: r, G: g, B: b, A: 255})
 }
 
-func stampMask20x40(dst *image.NRGBA, rows [bannerH]string, c color.NRGBA) {
-	for y := range bannerH {
-		row := rows[y]
-		for x := 0; x < bannerW && x < len(row); x++ {
-			if row[x] == '#' {
-				blendBannerPixel(dst, x, y, c, 1)
-			}
-		}
+func alphaFromGlyph(ch byte) float64 {
+	switch ch {
+	case ' ':
+		return 0
+	case ':':
+		return 0.25
+	case '=':
+		return 0.50
+	case '*':
+		return 0.75
+	case '#':
+		return 0.82
+	case '%':
+		return 0.92
+	case '@':
+		return 1.0
+	default:
+		return 0
 	}
 }
 
-func stampCenteredRows20(dst *image.NRGBA, yOffset int, rows []string, c color.NRGBA) {
+func stampAlphaRows20(dst *image.NRGBA, yOffset int, rows []string, c color.NRGBA) {
 	for i, row := range rows {
 		y := yOffset + i
 		for x := 0; x < bannerW && x < len(row); x++ {
-			if row[x] == '#' {
-				blendBannerPixel(dst, x, y, c, 1)
+			if a := alphaFromGlyph(row[x]); a > 0 {
+				blendBannerPixel(dst, x, y, c, a)
 			}
 		}
 	}
 }
 
-func applyBannerPatternLayer20x40(dst *image.NRGBA, patternID string, col color.NRGBA) {
-	// Handle 3-peak crisp sawtooth rows first
-	if patternID == "triangles_bottom" {
-		stampCenteredRows20(dst, 34, []string{
-			"...#.....##.....#...",
-			"..###...####...###..",
-			".#####.######.#####.",
-			"####################",
-			"####################",
-			"####################",
-		}, col)
-		return
+func absInt(v int) int {
+	if v < 0 {
+		return -v
 	}
-	if patternID == "triangles_top" {
-		stampCenteredRows20(dst, 0, []string{
-			"####################",
-			"####################",
-			"####################",
-			".#####.######.#####.",
-			"..###...####...###..",
-			"...#.....##.....#...",
-		}, col)
-		return
-	}
+	return v
+}
 
-	// Handle 8 official 20x40 totem bitmaps
-	if rows, ok := totemBitmaps20x40[patternID]; ok {
-		stampMask20x40(dst, rows, col)
+func applyBannerPatternLayer20x40(dst *image.NRGBA, patternID string, col color.NRGBA) {
+	if mask, ok := alphaMasks20x40[patternID]; ok {
+		stampAlphaRows20(dst, mask.yOffset, mask.rows, col)
 		return
 	}
 
@@ -572,150 +565,228 @@ func applyBannerPatternLayer20x40(dst *image.NRGBA, patternID string, col color.
 			switch patternID {
 			case "border":
 				if x < 2 || x >= 18 || y < 2 || y >= 38 {
-					alpha = 1
-				}
-			case "curly_border":
-				ux := min(x, 19-x)
-				uy := min(y, 39-y)
-				if ux < 2 || uy < 2 ||
-					(ux < 4 && uy < 4) ||
-					(ux == 2 && uy%4 < 3) ||
-					(ux == 3 && (uy%4 == 0 || uy%4 == 1)) ||
-					(uy == 2 && ux%4 < 3) ||
-					(uy == 3 && (ux%4 == 0 || ux%4 == 1)) {
-					alpha = 1
+					alpha = 1.0
+				} else if x == 2 || x == 17 || y == 2 || y == 37 {
+					alpha = 0.75
 				}
 			case "stripe_top":
-				if y < 10 {
-					alpha = 1
+				if y <= 12 {
+					alpha = 1.0
+				} else if y == 13 {
+					alpha = 0.75
 				}
 			case "stripe_bottom":
-				if y >= 30 {
-					alpha = 1
+				if y >= 27 {
+					alpha = 1.0
+				} else if y == 26 {
+					alpha = 0.75
 				}
 			case "stripe_left":
-				if x < 6 {
-					alpha = 1
+				if x <= 5 {
+					alpha = 1.0
+				} else if x == 6 {
+					alpha = 0.75
 				}
 			case "stripe_right":
 				if x >= 14 {
-					alpha = 1
+					alpha = 1.0
+				} else if x == 13 {
+					alpha = 0.75
 				}
 			case "stripe_center":
-				if x >= 7 && x <= 12 {
-					alpha = 1
+				if x >= 8 && x <= 11 {
+					alpha = 1.0
+				} else if x == 7 || x == 12 {
+					alpha = 0.75
 				}
 			case "stripe_middle":
-				if y >= 17 && y <= 22 {
-					alpha = 1
+				if y >= 18 && y <= 21 {
+					alpha = 1.0
+				} else if y == 17 || y == 22 {
+					alpha = 0.75
 				}
 			case "stripe_downright":
-				if math.Abs(float64(y)-(float64(x)*39.0/19.0)) <= 4.5 {
-					alpha = 1
+				d := x - (y / 2)
+				if d >= -2 && d <= 2 {
+					alpha = 1.0
+				} else if d == -3 || d == 3 {
+					alpha = 0.75
 				}
 			case "stripe_downleft":
-				mx := 19 - x
-				if math.Abs(float64(y)-(float64(mx)*39.0/19.0)) <= 4.5 {
-					alpha = 1
+				d := (19 - x) - (y / 2)
+				if d >= -2 && d <= 2 {
+					alpha = 1.0
+				} else if d == -3 || d == 3 {
+					alpha = 0.75
 				}
 			case "small_stripes":
-				if x < 2 || (x >= 6 && x <= 7) || (x >= 12 && x <= 13) || x >= 18 {
-					alpha = 1
+				if x == 2 || x == 7 || x == 12 || x == 17 {
+					alpha = 1.0
+				} else if x == 1 || x == 3 || x == 6 || x == 8 || x == 11 || x == 13 || x == 16 || x == 18 {
+					alpha = 0.75
 				}
 			case "cross":
-				mx := 19 - x
-				if math.Abs(float64(y)-(float64(x)*39.0/19.0)) <= 4.5 ||
-					math.Abs(float64(y)-(float64(mx)*39.0/19.0)) <= 4.5 {
-					alpha = 1
+				k := y / 2
+				d1 := absInt(x - k)
+				d2 := absInt((19 - x) - k)
+				var a1, a2 float64
+				if d1 <= 1 {
+					a1 = 1.0
+				} else if d1 == 2 {
+					a1 = 0.75
 				}
+				if d2 <= 1 {
+					a2 = 1.0
+				} else if d2 == 2 {
+					a2 = 0.75
+				}
+				alpha = max(a1, a2)
 			case "straight_cross":
-				if (x >= 7 && x <= 12) || (y >= 17 && y <= 22) {
-					alpha = 1
+				var aV, aH float64
+				if x == 9 || x == 10 {
+					aV = 1.0
+				} else if x == 8 || x == 11 {
+					aV = 0.75
 				}
+				if y == 19 || y == 20 {
+					aH = 1.0
+				} else if y == 18 || y == 21 {
+					aH = 0.75
+				}
+				alpha = max(aV, aH)
 			case "diagonal_left":
-				if (float64(x)+0.5)+(float64(y)+0.5)*0.5 < 20.0 {
-					alpha = 1
+				limit := 19 - (y / 2)
+				if x < limit {
+					alpha = 1.0
+				} else if x == limit {
+					alpha = 0.75
 				}
 			case "diagonal_right":
-				if (float64(x)+0.5)*2.0 >= float64(y)+0.5 {
-					alpha = 1
+				k := y / 2
+				if x > k {
+					alpha = 1.0
+				} else if x == k {
+					alpha = 0.75
 				}
 			case "diagonal_up_left":
-				if (float64(x)+0.5)*2.0 < float64(y)+0.5 {
-					alpha = 1
+				k := y / 2
+				if x < k {
+					alpha = 1.0
+				} else if x == k {
+					alpha = 0.75
 				}
 			case "diagonal_up_right":
-				if (float64(x)+0.5)+(float64(y)+0.5)*0.5 >= 20.0 {
-					alpha = 1
-				}
-			case "half_horizontal":
-				if y < 20 {
-					alpha = 1
-				}
-			case "half_horizontal_bottom":
-				if y >= 20 {
-					alpha = 1
+				limit := 19 - (y / 2)
+				if x > limit {
+					alpha = 1.0
+				} else if x == limit {
+					alpha = 0.75
 				}
 			case "half_vertical":
-				if x < 10 {
-					alpha = 1
+				if x <= 9 {
+					alpha = 1.0
+				} else if x == 10 {
+					alpha = 0.50
 				}
 			case "half_vertical_right":
 				if x >= 10 {
-					alpha = 1
+					alpha = 1.0
+				} else if x == 9 {
+					alpha = 0.50
+				}
+			case "half_horizontal":
+				if y <= 19 {
+					alpha = 1.0
+				} else if y == 20 {
+					alpha = 0.50
+				}
+			case "half_horizontal_bottom":
+				if y >= 20 {
+					alpha = 1.0
+				} else if y == 19 {
+					alpha = 0.50
 				}
 			case "square_top_left":
-				if x < 10 && y < 10 {
-					alpha = 1
+				if x <= 8 && y <= 12 {
+					alpha = 1.0
+				} else if x <= 9 && y <= 13 {
+					alpha = 0.75
 				}
 			case "square_top_right":
-				if x >= 10 && y < 10 {
-					alpha = 1
+				if x >= 11 && y <= 12 {
+					alpha = 1.0
+				} else if x >= 10 && y <= 13 {
+					alpha = 0.75
 				}
 			case "square_bottom_left":
-				if x < 10 && y >= 30 {
-					alpha = 1
+				if x <= 8 && y >= 27 {
+					alpha = 1.0
+				} else if x <= 9 && y >= 26 {
+					alpha = 0.75
 				}
 			case "square_bottom_right":
-				if x >= 10 && y >= 30 {
-					alpha = 1
-				}
-			case "triangle_bottom":
-				if y >= 30 && float64(y-30) >= math.Abs(float64(x)-9.5)-0.5 {
-					alpha = 1
+				if x >= 11 && y >= 27 {
+					alpha = 1.0
+				} else if x >= 10 && y >= 26 {
+					alpha = 0.75
 				}
 			case "triangle_top":
-				if y < 10 && float64(9-y) >= math.Abs(float64(x)-9.5)-0.5 {
-					alpha = 1
+				if y == 0 {
+					alpha = 1.0
+				} else if y == 19 && (x == 9 || x == 10) {
+					alpha = 0.75
+				} else if y >= 1 && y <= 18 {
+					m := (y + 1) / 2
+					if x >= m && x <= 19-m {
+						alpha = 1.0
+					} else if x == m-1 || x == 20-m {
+						alpha = 0.75
+					}
 				}
-			case "gradient":
-				if y < 30 {
-					alpha = max(0, 1.0-float64(y)/30.0)
-				}
-			case "gradient_up":
-				if y >= 10 {
-					alpha = max(0, float64(y-10)/29.0)
+			case "triangle_bottom":
+				my := 39 - y
+				if my == 0 {
+					alpha = 1.0
+				} else if my == 19 && (x == 9 || x == 10) {
+					alpha = 0.75
+				} else if my >= 1 && my <= 18 {
+					m := (my + 1) / 2
+					if x >= m && x <= 19-m {
+						alpha = 1.0
+					} else if x == m-1 || x == 20-m {
+						alpha = 0.75
+					}
 				}
 			case "bricks":
-				row := y / 5
-				offset := 0
-				if row%2 == 1 {
-					offset = 5
+				if y < 39 {
+					r := y % 4
+					shift := ((y / 4) % 2) * 3
+					c := (x + shift) % 6
+					if r < 3 && c < 5 {
+						if r == 2 {
+							alpha = 0.75
+						} else if r == 1 {
+							if c == 4 {
+								alpha = 0.75
+							} else {
+								alpha = 1.0
+							}
+						} else {
+							if c == 4 {
+								alpha = 0.90
+							} else {
+								alpha = 1.0
+							}
+						}
+					}
 				}
-				if y%5 != 4 && (x+offset)%10 != 9 {
-					alpha = 1
+			case "gradient":
+				if y < 39 {
+					alpha = float64(39-y) / 39.0
 				}
-			case "circle":
-				dx := float64(x) - 9.5
-				dy := float64(y) - 19.5
-				if dx*dx+dy*dy <= 26.0 {
-					alpha = 1
-				}
-			case "rhombus":
-				dx := math.Abs(float64(x)-9.5) / 6.5
-				dy := math.Abs(float64(y)-19.5) / 10.5
-				if dx+dy <= 1.0 {
-					alpha = 1
+			case "gradient_up":
+				if y >= 1 {
+					alpha = float64(y) / 39.0
 				}
 			}
 			if alpha > 0 {
@@ -725,231 +796,296 @@ func applyBannerPatternLayer20x40(dst *image.NRGBA, patternID string, col color.
 	}
 }
 
-// 8 official item-unlocked banner pattern bitmaps at exact 20x40 resolution.
-var totemBitmaps20x40 = map[string][bannerH]string{
+type alphaMask struct {
+	yOffset int
+	rows    []string
+}
+
+// Exact 20x40 front-face masks derived directly from official zh.minecraft.wiki Banner_Pattern_Textures_*.png.
+var alphaMasks20x40 = map[string]alphaMask{
+	"curly_border": {
+		yOffset: 0,
+		rows: []string{
+			"@@@@@@@@@**@@@@@@@@@",
+			"@@@@@@@**  **@@@@@@@",
+			"@@@@@@*      *@@@@@@",
+			"@@@@@@*      *@@@@@@",
+			"@@@@**        **@@@@",
+			"@@@@*          *@@@@",
+			"@@**            **@@",
+			"@*                *@",
+			"@*                *@",
+			"*                  *",
+			"*                  *",
+			"@*                *@",
+			"@*                *@",
+			"@@**            **@@",
+			"@@@@*          *@@@@",
+			"@@@@*          *@@@@",
+			"@@**            **@@",
+			"@*                *@",
+			"@*                *@",
+			"*                  *",
+			"*                  *",
+			"@*                *@",
+			"@*                *@",
+			"@@**            **@@",
+			"@@@@*          *@@@@",
+			"@@@@*          *@@@@",
+			"@@**            **@@",
+			"@*                *@",
+			"@*                *@",
+			"*                  *",
+			"*                  *",
+			"@*                *@",
+			"@*                *@",
+			"@@**            **@@",
+			"@@@@*          *@@@@",
+			"@@@@**        **@@@@",
+			"@@@@@@*      *@@@@@@",
+			"@@@@@@*      *@@@@@@",
+			"@@@@@@@**  **@@@@@@@",
+			"@@@@@@@@@**@@@@@@@@@",
+		},
+	},
+	"triangles_bottom": {
+		yOffset: 33,
+		rows: []string{
+			"  **     **     **  ",
+			" *@@*   *@@*   *@@* ",
+			" *@@*   *@@*   *@@* ",
+			"*@@@@* *@@@@* *@@@@*",
+			"*@@@@* *@@@@* *@@@@*",
+			"@@@@@@*@@@@@@*@@@@@@",
+			"@@@@@@@@@@@@@@@@@@@@",
+		},
+	},
+	"triangles_top": {
+		yOffset: 0,
+		rows: []string{
+			"@@@@@@@@@@@@@@@@@@@@",
+			"@@@@@@*@@@@@@*@@@@@@",
+			"*@@@@* *@@@@* *@@@@*",
+			"*@@@@* *@@@@* *@@@@*",
+			" *@@*   *@@*   *@@* ",
+			" *@@*   *@@*   *@@* ",
+			"  **     **     **  ",
+		},
+	},
+	"circle": {
+		yOffset: 14,
+		rows: []string{
+			"         **         ",
+			"       **@@**       ",
+			"      *@@@@@@*      ",
+			"     *@@@@@@@@*     ",
+			"     *@@@@@@@@*     ",
+			"    *@@@@@@@@@@*    ",
+			"    *@@@@@@@@@@*    ",
+			"     *@@@@@@@@*     ",
+			"     *@@@@@@@@*     ",
+			"      *@@@@@@*      ",
+			"       **@@**       ",
+			"         **         ",
+		},
+	},
+	"rhombus": {
+		yOffset: 8,
+		rows: []string{
+			"         **         ",
+			"        *@@*        ",
+			"        *@@*        ",
+			"       *@@@@*       ",
+			"       *@@@@*       ",
+			"      *@@@@@@*      ",
+			"      *@@@@@@*      ",
+			"     *@@@@@@@@*     ",
+			"     *@@@@@@@@*     ",
+			"    *@@@@@@@@@@*    ",
+			"    *@@@@@@@@@@*    ",
+			"   *@@@@@@@@@@@@*   ",
+			"   *@@@@@@@@@@@@*   ",
+			"    *@@@@@@@@@@*    ",
+			"    *@@@@@@@@@@*    ",
+			"     *@@@@@@@@*     ",
+			"     *@@@@@@@@*     ",
+			"      *@@@@@@*      ",
+			"      *@@@@@@*      ",
+			"       *@@@@*       ",
+			"       *@@@@*       ",
+			"        *@@*        ",
+			"        *@@*        ",
+			"         **         ",
+		},
+	},
 	"creeper": {
-		"....................", "....................", "....................", "....................",
-		"....................", "....................", "....................", "....................",
-		"....................", "....................",
-		"..######....######..",
-		"..######....######..",
-		"..######....######..",
-		"..######....######..",
-		"..######....######..",
-		"..######....######..",
-		"........####........",
-		"........####........",
-		"......########......",
-		"......########......",
-		"......########......",
-		"......########......",
-		"......###..###......",
-		"......###..###......",
-		"......##....##......",
-		"......##....##......",
-		"....................", "....................", "....................", "....................",
-		"....................", "....................", "....................", "....................",
-		"....................", "....................", "....................", "....................",
-		"....................", "....................",
+		yOffset: 14,
+		rows: []string{
+			" ******      ****** ",
+			" *@@@@*      *@@@@* ",
+			" *@@@@*      *@@@@* ",
+			" *@@@@*      *@@@@* ",
+			" *@@@@*      *@@@@* ",
+			" ******      ****** ",
+			"       ******       ",
+			"       *@@@@*       ",
+			"       *@@@@*       ",
+			"    ****@@@@****    ",
+			"    *@@@@@@@@@@*    ",
+			"    *@@@@@@@@@@*    ",
+			"    *@@@@@@@@@@*    ",
+			"    *@@@@@@@@@@*    ",
+			"    *@********@*    ",
+			"    *@*      *@*    ",
+			"    *@*      *@*    ",
+			"    ***      ***    ",
+		},
 	},
 	"skull": {
-		"....................", "....................", "....................", "....................",
-		"....................", "....................", "....................",
-		"......########......",
-		"....############....",
-		"...##############...",
-		"..################..",
-		"..################..",
-		"..###...####...###..",
-		"..###...####...###..",
-		"..###...####...###..",
-		"...######..######...",
-		"...#####....#####...",
-		"....####.##.####....",
-		".....##########.....",
-		"......########......",
-		"......##.##.##......",
-		"......##.##.##......",
-		"....................",
-		"...##..........##...",
-		"..####........####..",
-		"...####......####...",
-		".....####..####.....",
-		".......######.......",
-		".....####..####.....",
-		"...####......####...",
-		"..####........####..",
-		"...##..........##...",
-		"....................", "....................", "....................", "....................",
-		"....................", "....................", "....................", "....................",
+		yOffset: 12,
+		rows: []string{
+			"      %%%%#%%%      ",
+			"      %%%%@@%%      ",
+			"      %@@@@@@%      ",
+			"      @@@@@@%%      ",
+			"      @::@@::@      ",
+			"      %@@::@%%      ",
+			"      %::::::%      ",
+			"      ####%#%#      ",
+			"  @@            @@  ",
+			"  @@*          *@@  ",
+			"  @*@@*      *@@*@  ",
+			"     *@@*  *@@*     ",
+			"       *@**@*       ",
+			"      **@@@@**      ",
+			"  @***@@    @@***@  ",
+			"  @@@@        @@@@  ",
+			"  @@            @@  ",
+		},
 	},
 	"flower": {
-		"....................", "....................", "....................", "....................",
-		"....................", "....................", "....................", "....................",
-		"........####........",
-		".......######.......",
-		"....#..######..#....",
-		"...###..####..###...",
-		"..#####..##..#####..",
-		"..######.##.######..",
-		"...#####....#####...",
-		"....###..##..###....",
-		".......######.......",
-		"......###..###......",
-		".....####..####.....",
-		".....####..####.....",
-		"......###..###......",
-		".......######.......",
-		"....###..##..###....",
-		"...#####....#####...",
-		"..######.##.######..",
-		"..#####..##..#####..",
-		"...###..####..###...",
-		"....#..######..#....",
-		".......######.......",
-		"........####........",
-		"....................", "....................", "....................", "....................",
-		"....................", "....................", "....................", "....................",
-		"....................", "....................",
+		yOffset: 11,
+		rows: []string{
+			"         **         ",
+			"    **  *@@*  **    ",
+			"   *@@* *@@* *@@*   ",
+			"    *@@@@@@@@@@*    ",
+			"  * @@@******@@@ *  ",
+			" *@*@@*      *@@*@* ",
+			" *@@@*  ****  *@@@* ",
+			"  **@* *@@@@* *@**  ",
+			"    @* *@@@@* *@    ",
+			"    @* *@@@@* *@    ",
+			"  **@* *@@@@* *@**  ",
+			" *@@@*  ****  *@@@* ",
+			" *@*@@*      *@@*@* ",
+			"  * @@@******@@@ *  ",
+			"    *@@@@@@@@@@*    ",
+			"   *@@* *@@* *@@*   ",
+			"    **  *@@*  **    ",
+			"         **         ",
+		},
 	},
 	"mojang": {
-		"....................", "....................", "....................", "....................",
-		"....................", "....................", "....................", "....................",
-		"....................", "....................",
-		".......######.......",
-		".....##########.....",
-		"...######..######...",
-		"...####......####...",
-		"..####........####..",
-		"..###...####...###..",
-		"..###..######..###..",
-		"..###..###.##..###..",
-		"..###..######..###..",
-		"..###...####...###..",
-		"..####...##...####..",
-		"...####..##..####...",
-		"...####......####...",
-		"....#####..#####....",
-		".....##########.....",
-		".......######.......",
-		"....................", "....................", "....................", "....................",
-		"....................", "....................", "....................", "....................",
-		"....................", "....................", "....................", "....................",
-		"....................", "....................",
+		yOffset: 12,
+		rows: []string{
+			"              *     ",
+			"              @@    ",
+			"     ****     @@    ",
+			"   *@@@@@*  * **    ",
+			"  *@@@@@%@@*@*      ",
+			"  *@@@@****@@@@@*   ",
+			"  *@@@@      *@%*   ",
+			"  *@@@        *@*   ",
+			"  *@@*         *@*  ",
+			"  *@@*          @*  ",
+			"  *@@*          *   ",
+			"  *@@@              ",
+			"  *@@%*             ",
+			"  *@@@@*            ",
+			"  *@@@@@**      **  ",
+			"   *@@@@@@@@@@@@@*  ",
+			"     ***********    ",
+		},
 	},
 	"globe": {
-		"....................", "....................", "....................", "....................",
-		"....................", "....................", "....................", "....................",
-		"....................", "....................",
-		"......########......",
-		"....####.##.####....",
-		"...##..#.###...##...",
-		"..###..######..###..",
-		"..###.###..###.###..",
-		"..##..###..###..##..",
-		"..##.####..####.##..",
-		"..##.####..####.##..",
-		"..################..",
-		"..####..####..####..",
-		"..##...######...##..",
-		"..##...######...##..",
-		"..###.###..###.###..",
-		"...###.##..##.###...",
-		"....####.##.####....",
-		"......########......",
-		"....................", "....................", "....................", "....................",
-		"....................", "....................", "....................", "....................",
-		"....................", "....................", "....................", "....................",
-		"....................", "....................",
+		yOffset: 11,
+		rows: []string{
+			"         @@         ",
+			"       @@  @@       ",
+			"     @@@@    @@     ",
+			"   @@@@@@  @@  @@   ",
+			"  @   @@  @@@@   *  ",
+			"  @@@     @@@@@***  ",
+			"  @  @@   @@@**  *  ",
+			"  @  @@@@  ****  *  ",
+			"  @  @@@@@*  *** *  ",
+			"  @  @@@@@*   ** *  ",
+			"  @  *@@@@       *  ",
+			"  @   *@@*       *  ",
+			"  @*   @@    **  *  ",
+			"  @@*  *@    **  *  ",
+			"  @@@*      **** *  ",
+			"   @@*   ** *****   ",
+			"     @@ *@* ***     ",
+			"       @@@***       ",
+			"         @*         ",
+		},
 	},
 	"piglin": {
-		"....................", "....................", "....................", "....................",
-		"....................", "....................", "....................", "....................",
-		"....................", "....................",
-		"....................",
-		"....############....",
-		"...##############...",
-		"..################..",
-		"..################..",
-		"..##...######...##..",
-		"..##...######...##..",
-		"..##...######...##..",
-		"..##...######...##..",
-		"..##...######...##..",
-		"..##...######...##..",
-		"..################..",
-		"..################..",
-		"...##############...",
-		"....############....",
-		"....................",
-		"....................", "....................", "....................", "....................",
-		"....................", "....................", "....................", "....................",
-		"....................", "....................", "....................", "....................",
-		"....................", "....................",
+		yOffset: 16,
+		rows: []string{
+			"  @@@@@@@@@@@@@@@@  ",
+			"  @              @  ",
+			"  @   @@    @@   @  ",
+			"  @   @@    @@   @  ",
+			"  @   @@    @@   @  ",
+			"  @   @@    @@   @  ",
+			"  @   @@    @@   @  ",
+			"  @              @  ",
+			"  @@@@@@@@@@@@@@@@  ",
+		},
 	},
-	// Minecraft 1.21 Trial Chambers "Flow" swirling wind charge emblem.
 	"flow": {
-		"....................", "....................", "....................", "....................",
-		"....................",
-		".....####..####.....",
-		"...##...####...##...",
-		"..##..########..##..",
-		"..##.##......##.##..",
-		"...###...##...###...",
-		".....###.##.###.....",
-		"....####....####....",
-		"..###..######..###..",
-		".##..###....###..##.",
-		".##.##...##...##.##.",
-		"..###..######..###..",
-		"...####..##..####...",
-		".....####..####.....",
-		"..#####..##..#####..",
-		".##...###..###...##.",
-		".##.##..####..##.##.",
-		"..###.###..###.###..",
-		"...####..##..####...",
-		".....###.##.###.....",
-		"....##..####..##....",
-		"...##.##....##.##...",
-		"...##..######..##...",
-		"....###..##..###....",
-		".....####..####.....",
-		".......######.......",
-		"....................", "....................", "....................", "....................",
-		"....................", "....................", "....................", "....................",
-		"....................", "....................",
+		yOffset: 13,
+		rows: []string{
+			"   *%@@@@@@@@@@%*   ",
+			"   %@          @%   ",
+			"   @@ *%@@@@%* @@   ",
+			"   @@ %@    @% @@   ",
+			"   @@ @@ ** @@ @@   ",
+			"   @@ @@ %@ @@ @@   ",
+			"   @@ %@ @% @@ @@   ",
+			"   @@ *%@%* @@ @@   ",
+			"   %@       @% @@   ",
+			"   *%@@@@@@@%* @@   ",
+			"               @%   ",
+			"        *%@@@@@%*   ",
+			"        %@          ",
+			"        @%          ",
+			"        **          ",
+		},
 	},
-	// Minecraft 1.21 Trial Chambers "Guster" Breeze face & vortex emblem.
 	"guster": {
-		"....................", "....................", "....................", "....................",
-		"....................", "....................",
-		"....############....",
-		"..###..........###..",
-		".##..###....###..##.",
-		".##.#####..#####.##.",
-		"..##.###.##.###.##..",
-		"...##..######..##...",
-		"..####........####..",
-		"..##..########..##..",
-		"...###..####..###...",
-		"....####.##.####....",
-		"......########......",
-		"...#####....#####...",
-		"..##...######...##..",
-		"...###..####..###...",
-		".....##########.....",
-		"....##..####..##....",
-		".....###....###.....",
-		"......########......",
-		".....##..##..##.....",
-		"......###..###......",
-		".......######.......",
-		"........####........",
-		".........##.........",
-		"....................",
-		"....................", "....................", "....................", "....................",
-		"....................", "....................", "....................", "....................",
-		"....................", "....................",
+		yOffset: 12,
+		rows: []string{
+			"       *%@@%*       ",
+			"       @@@@@@       ",
+			"        @@@@        ",
+			"       * @@ *       ",
+			"       %@@@@%       ",
+			"                    ",
+			"   *%@@@@@@@@@@%*   ",
+			"   *@@@@@@@@@@@@*   ",
+			"                    ",
+			"     *%@@@@@@%*     ",
+			"     *@@@@@@@@*     ",
+			"                    ",
+			"       *%@@%*       ",
+			"       *@@@@*       ",
+			"                    ",
+			"         %*         ",
+			"         *%         ",
+		},
 	},
 }

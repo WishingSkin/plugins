@@ -163,9 +163,13 @@ func routeRenderCape(req sdk.RuntimeRequest) sdk.RuntimeResponse {
 	}
 
 	var front *image.NRGBA
+	var bannerPreviewBase64 string
 	var cmd121, cmdLegacy string
 	if mode == "banner" {
-		front = renderBannerToCapeFront(body.BaseColor, body.Layers, clothTexture, dstW)
+		banner20 := renderBanner20x40(body.BaseColor, body.Layers, clothTexture)
+		front = downsampleBanner20x40(banner20, dstW)
+		bannerPrev, _ := skinpng.EncodePNG(skinpng.ScaleNearest(banner20, 80, 160))
+		bannerPreviewBase64 = base64.StdEncoding.EncodeToString(bannerPrev)
 		cmd121, cmdLegacy = formatBannerGiveCommands(body.BaseColor, body.Layers)
 	} else {
 		front = renderGradientEmblemFront(
@@ -198,6 +202,7 @@ func routeRenderCape(req sdk.RuntimeRequest) sdk.RuntimeResponse {
 		"elytraPreviewBase64": base64.StdEncoding.EncodeToString(elytraPrev),
 	}
 	if mode == "banner" {
+		resp["bannerPreviewBase64"] = bannerPreviewBase64
 		resp["giveCommand121"] = cmd121
 		resp["giveCommandLegacy"] = cmdLegacy
 	}

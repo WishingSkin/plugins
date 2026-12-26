@@ -102,7 +102,7 @@
     <div class="row" style="justify-content:space-between">
       <div>
         <h2>披风与鞘翅工坊 <span class="sub">v0.2.0</span></h2>
-        <p class="sub">严格对齐 Minecraft 1.14–1.21+ 原版织布机 16 色与全部 42 种旗帜纹样（含涌流/旋风），支持双向 <code>/give</code> 与分享链接互转。</p>
+        <p class="sub">严格对齐 Minecraft Wiki 原版织布机 16 色与全部 42 种旗帜纹样（含涡流/旋风），支持旗帜原样预览、双向 <code>/give</code> 与分享链接互转。</p>
       </div>
       <div class="seg" role="tablist">
         <button id="tab-banner" class="seg-btn active" type="button">原版旗帜转披风</button>
@@ -152,8 +152,8 @@
         <div class="row" style="justify-content:space-between">
           <div class="seg" role="tablist">
             <button class="seg-btn active" type="button" data-cat="all">全部 (42)</button>
-            <button class="seg-btn" type="button" data-cat="loom">织布机基础 (34)</button>
-            <button class="seg-btn" type="button" data-cat="item">图案物品 (8)</button>
+            <button class="seg-btn" type="button" data-cat="loom">织布机基础 (32)</button>
+            <button class="seg-btn" type="button" data-cat="item">旗帜图案物品 (10)</button>
           </div>
           <input id="pat-search" type="search" placeholder="搜索纹样中文/英文/代码…" style="min-width:200px;min-height:32px;font-size:13px" />
         </div>
@@ -216,6 +216,10 @@
     </div>
 
     <div class="preview-stage">
+      <div id="prev-banner-box" class="preview-box">
+        <img id="prev-banner" class="pixel" width="80" height="160" alt="旗帜原样预览" />
+        <span>旗帜原样 (20×40)</span>
+      </div>
       <div class="preview-box">
         <img id="prev-cape" class="pixel" width="120" height="192" alt="披风正面预览" />
         <span>披风正面</span>
@@ -567,8 +571,14 @@
       document.getElementById('prev-uv-label').textContent = (res.body.resolution || '64×32') + ' UV 展开图';
     }
     if (activeMode === 'banner') {
+      document.getElementById('prev-banner-box').hidden = false;
+      if (res.body.bannerPreviewBase64) {
+        document.getElementById('prev-banner').src = 'data:image/png;base64,' + res.body.bannerPreviewBase64;
+      }
       document.getElementById('out-cmd-121').value = res.body.giveCommand121 || '';
       document.getElementById('out-cmd-legacy').value = res.body.giveCommandLegacy || '';
+    } else {
+      document.getElementById('prev-banner-box').hidden = true;
     }
     document.getElementById('btn-open-editor').hidden = !(hasSkinEditor && lastResult && lastResult.pngBase64);
     pushPreview3D();

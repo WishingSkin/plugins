@@ -34,7 +34,7 @@ func TestPresetsAndBannerParsingFormats(t *testing.T) {
 	if len(presets.Dyes) != 16 || len(presets.Patterns) != 42 || len(presets.Emblems) < 8 {
 		t.Fatalf("unexpected presets counts dyes=%d patterns=%d emblems=%d", len(presets.Dyes), len(presets.Patterns), len(presets.Emblems))
 	}
-	// Verify every pattern ships a non-empty PNG thumbnail and 34 loom / 8 item split
+	// Verify every pattern ships a non-empty PNG thumbnail and official Wiki 32 loom / 10 item split
 	loomCount, itemCount := 0, 0
 	for _, p := range presets.Patterns {
 		if p.PreviewBase64 == "" {
@@ -46,7 +46,7 @@ func TestPresetsAndBannerParsingFormats(t *testing.T) {
 			loomCount++
 		}
 	}
-	if loomCount != 34 || itemCount != 8 {
+	if loomCount != 32 || itemCount != 10 {
 		t.Fatalf("unexpected category split loom=%d item=%d", loomCount, itemCount)
 	}
 
@@ -125,33 +125,68 @@ func TestBannerGeometryAndExactDyeColors(t *testing.T) {
 	whiteDye, _ := dyeByKeyOrNum("white")
 	blackDye, _ := dyeByKeyOrNum("black")
 
-	// square_top_left must cover exact 10x10 top-left quadrant on 20x40 banner
+	// square_top_left per Wiki: x=0..8,y=0..12 solid; x=9,y=0..13 and y=13,x=0..9 at 0.75; outside white
 	img := renderBanner20x40("white", []bannerLayer{{Pattern: "square_top_left", Color: "black"}}, false)
 	for y := range 40 {
 		for x := range 20 {
 			got := img.NRGBAAt(x, y)
-			want := whiteDye.Color
-			if x < 10 && y < 10 {
-				want = blackDye.Color
-			}
-			if got != want {
-				t.Fatalf("square_top_left (%d,%d)=%v want %v", x, y, got, want)
+			if x <= 8 && y <= 12 {
+				if got != blackDye.Color {
+					t.Fatalf("square_top_left solid (%d,%d)=%v want %v", x, y, got, blackDye.Color)
+				}
+			} else if x <= 9 && y <= 13 {
+				if got == whiteDye.Color || got == blackDye.Color {
+					t.Fatalf("square_top_left edge (%d,%d)=%v expected blended", x, y, got)
+				}
+			} else if got != whiteDye.Color {
+				t.Fatalf("square_top_left outside (%d,%d)=%v want %v", x, y, got, whiteDye.Color)
 			}
 		}
 	}
 
-	// small_stripes must be 4 symmetric 2px vertical stripes at x={0..1,6..7,12..13,18..19}
+	// small_stripes per Wiki: solid cores at {2,7,12,17}, soft edges at {1,3,6,8,11,13,16,18}, untouched white elsewhere
 	stripes := renderBanner20x40("white", []bannerLayer{{Pattern: "small_stripes", Color: "black"}}, false)
 	for x := range 20 {
 		got := stripes.NRGBAAt(x, 20)
-		isStripe := x < 2 || (x >= 6 && x <= 7) || (x >= 12 && x <= 13) || x >= 18
-		want := whiteDye.Color
-		if isStripe {
-			want = blackDye.Color
+		switch x {
+		case 2, 7, 12, 17:
+			if got != blackDye.Color {
+				t.Fatalf("small_stripes core x=%d got=%v want=%v", x, got, blackDye.Color)
+			}
+		case 1, 3, 6, 8, 11, 13, 16, 18:
+			if got == whiteDye.Color || got == blackDye.Color {
+				t.Fatalf("small_stripes edge x=%d got=%v expected blended", x, got)
+			}
+		default:
+			if got != whiteDye.Color {
+				t.Fatalf("small_stripes gap x=%d got=%v want=%v", x, got, whiteDye.Color)
+			}
 		}
-		if got != want {
-			t.Fatalf("small_stripes x=%d got=%v want=%v", x, got, want)
-		}
+	}
+
+	// triangle_top reaches y=19 with blended tip at x=9..10
+	tri := renderBanner20x40("white", []bannerLayer{{Pattern: "triangle_top", Color: "black"}}, false)
+	if tri.NRGBAAt(9, 19) == whiteDye.Color || tri.NRGBAAt(10, 19) == whiteDye.Color {
+		t.Fatalf("triangle_top tip at y=19 should be tinted")
+	}
+
+	// piglin snout has hollow nostril interior: (2,16)=black, (6,19)=black, (4,19)=white
+	pig := renderBanner20x40("white", []bannerLayer{{Pattern: "piglin", Color: "black"}}, false)
+	if pig.NRGBAAt(2, 16) != blackDye.Color || pig.NRGBAAt(6, 19) != blackDye.Color || pig.NRGBAAt(4, 19) != whiteDye.Color {
+		t.Fatalf("piglin snout mismatch: (2,16)=%v (6,19)=%v (4,19)=%v", pig.NRGBAAt(2, 16), pig.NRGBAAt(6, 19), pig.NRGBAAt(4, 19))
+	}
+
+	// Wiki short codes: diagonal_right=rud, diagonal_up_right=rd (+ round-trip legacy NBT)
+	diagLayers := []bannerLayer{
+		{Pattern: "diagonal_right", Color: "red"},
+		{Pattern: "diagonal_up_right", Color: "yellow"},
+	}
+	diag121, diagLegacy := formatBannerGiveCommands("white", diagLayers)
+	if !strings.Contains(diagLegacy, `Pattern:"rud"`) || !strings.Contains(diagLegacy, `Pattern:"rd"`) {
+		t.Fatalf("unexpected diagonal shortCodes in legacy cmd: %s", diagLegacy)
+	}
+	if _, parsedDiag, err := parseBannerCommand(diagLegacy); err != nil || len(parsedDiag) != 2 || parsedDiag[0].Pattern != "diagonal_right" || parsedDiag[1].Pattern != "diagonal_up_right" {
+		t.Fatalf("legacy diagonal round-trip failed: err=%v parsed=%+v (121=%s)", err, parsedDiag, diag121)
 	}
 
 	// Bidirectional /give formatting + round-trip
@@ -248,20 +283,21 @@ func TestCapeRenderBannerAndGradientBayerAllResolutions(t *testing.T) {
 				t.Fatalf("status=%d body=%s", resp.Status, resp.Body)
 			}
 			var out struct {
-				Width             int    `json:"width"`
-				Height            int    `json:"height"`
-				PNGBase64         string `json:"pngBase64"`
-				CapePreviewBase64 string `json:"capePreviewBase64"`
-				ElytraPreview     string `json:"elytraPreviewBase64"`
-				GiveCommand121    string `json:"giveCommand121"`
-				GiveCommandLegacy string `json:"giveCommandLegacy"`
+				Width               int    `json:"width"`
+				Height              int    `json:"height"`
+				PNGBase64           string `json:"pngBase64"`
+				BannerPreviewBase64 string `json:"bannerPreviewBase64"`
+				CapePreviewBase64   string `json:"capePreviewBase64"`
+				ElytraPreview       string `json:"elytraPreviewBase64"`
+				GiveCommand121      string `json:"giveCommand121"`
+				GiveCommandLegacy   string `json:"giveCommandLegacy"`
 			}
 			_ = json.Unmarshal(resp.Body, &out)
 			if out.Width != tc.wantW || out.Height != tc.wantH || out.CapePreviewBase64 == "" || out.ElytraPreview == "" {
 				t.Fatalf("unexpected metadata: %dx%d previews empty=%v/%v", out.Width, out.Height, out.CapePreviewBase64 == "", out.ElytraPreview == "")
 			}
-			if tc.payload["mode"] == "banner" && (out.GiveCommand121 == "" || out.GiveCommandLegacy == "") {
-				t.Fatalf("expected give commands in banner mode")
+			if tc.payload["mode"] == "banner" && (out.GiveCommand121 == "" || out.GiveCommandLegacy == "" || out.BannerPreviewBase64 == "") {
+				t.Fatalf("expected give commands and bannerPreviewBase64 in banner mode")
 			}
 			raw, _ := base64.StdEncoding.DecodeString(out.PNGBase64)
 			img, err := skinpng.DecodePNG(raw)

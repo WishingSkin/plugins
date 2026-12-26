@@ -2,7 +2,7 @@
   "manifest": {
     "id": "wishingskin.cape-studio",
     "name": "披风与鞘翅工坊",
-    "description": "严格对齐 Minecraft 1.14–1.21+ 织布机色板与全部 42 种旗帜图案（含涌流/旋风），提供真实缩略图选择器、双向 /give 指令及分享链接解析、织布质感与渐变徽章披风/鞘翅制作台。",
+    "description": "严格对齐 Minecraft Wiki 织布机色板与全部 42 种旗帜图案（含涡流/旋风），提供真实缩略图选择器、旗帜原样预览、双向 /give 指令及分享链接解析、织布质感与渐变徽章披风/鞘翅制作台。",
     "version": "0.2.0",
     "settingsNamespace": "wishingskin.cape-studio",
     "migrationVersion": 0,
