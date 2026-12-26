@@ -71,20 +71,20 @@
   .pat-card img { width: 30px; height: 60px; image-rendering: pixelated; border-radius: 3px; border: 1px solid rgba(128,128,128,0.28); }
   .pat-card span { font-size: 11px; line-height: 1.25; color: var(--ink); word-break: keep-all; }
   .pat-card .pat-tag { font-size: 10px; color: var(--muted); }
-  .layer-list { display: grid; gap: 8px; }
-  .layer-row { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-ctl); background: var(--subtle); }
+  .layer-list { display: grid; gap: 6px; }
+  .layer-row { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; min-height: 44px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-ctl); background: var(--subtle); }
   @media (max-width: 640px) { .layer-row { grid-template-columns: auto 1fr; } .layer-actions { grid-column: 1 / -1; justify-content: flex-end; } }
-  .layer-thumb { width: 24px; height: 48px; image-rendering: pixelated; border-radius: 3px; border: 1px solid var(--border); background: var(--panel); }
-  .layer-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .layer-controls select { min-height: 32px; font-size: 13px; padding: 4px 8px; }
+  .layer-thumb { width: 20px; height: 40px; image-rendering: pixelated; border-radius: 3px; border: 1px solid var(--border); background: var(--panel); }
+  .layer-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .layer-controls select { min-height: 30px; font-size: 13px; padding: 3px 8px; }
   .color-dot { width: 14px; height: 14px; border-radius: 4px; border: 1px solid rgba(0,0,0,0.25); flex: none; }
-  .layer-dye-trigger { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 4px 10px; font-size: 13px; }
+  .layer-dye-trigger { display: inline-flex; align-items: center; gap: 7px; min-height: 30px; padding: 3px 9px; font-size: 13px; }
   .layer-dye-trigger[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); }
   .layer-dye-panel { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; padding-top: 8px; border-top: 1px dashed var(--border); }
   .layer-dye-opt { display: inline-flex; align-items: center; justify-content: flex-start; gap: 6px; min-height: 28px; padding: 3px 7px; font-size: 12px; }
   .layer-dye-opt.active { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
-  .layer-actions { display: flex; gap: 4px; }
-  .layer-actions button { min-height: 30px; padding: 4px 8px; font-size: 12px; }
+  .layer-actions { display: flex; gap: 4px; align-items: center; }
+  .layer-actions button { width: 28px; height: 28px; min-height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1; }
   .preview-stage { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: center; padding: 14px; border-radius: var(--radius-ctl); background: var(--subtle); border: 1px solid var(--border); }
   .preview-box { display: grid; gap: 6px; justify-items: center; font-size: 12px; color: var(--muted); }
   img.pixel { image-rendering: pixelated; border-radius: 6px; border: 1px solid var(--border); background: repeating-conic-gradient(rgba(128,128,128,0.14) 0% 25%, transparent 0% 50%) 50% / 10px 10px; }
@@ -525,7 +525,7 @@
       const acts = document.createElement('div');
       acts.className = 'layer-actions';
       const upBtn = document.createElement('button');
-      upBtn.type = 'button'; upBtn.textContent = '上移'; upBtn.disabled = idx === 0;
+      upBtn.type = 'button'; upBtn.textContent = '↑'; upBtn.title = '上移图层'; upBtn.setAttribute('aria-label', '上移图层'); upBtn.disabled = idx === 0;
       upBtn.addEventListener('click', () => {
         openDyeRowIdx = -1;
         [layers[idx - 1], layers[idx]] = [layers[idx], layers[idx - 1]];
@@ -533,7 +533,7 @@
         void renderCape();
       });
       const downBtn = document.createElement('button');
-      downBtn.type = 'button'; downBtn.textContent = '下移'; downBtn.disabled = idx === layers.length - 1;
+      downBtn.type = 'button'; downBtn.textContent = '↓'; downBtn.title = '下移图层'; downBtn.setAttribute('aria-label', '下移图层'); downBtn.disabled = idx === layers.length - 1;
       downBtn.addEventListener('click', () => {
         openDyeRowIdx = -1;
         [layers[idx], layers[idx + 1]] = [layers[idx + 1], layers[idx]];
@@ -541,7 +541,7 @@
         void renderCape();
       });
       const delBtn = document.createElement('button');
-      delBtn.type = 'button'; delBtn.className = 'danger'; delBtn.textContent = '删除';
+      delBtn.type = 'button'; delBtn.className = 'danger'; delBtn.textContent = '×'; delBtn.title = '删除图层'; delBtn.setAttribute('aria-label', '删除图层');
       delBtn.addEventListener('click', () => {
         openDyeRowIdx = -1;
         layers.splice(idx, 1);

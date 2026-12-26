@@ -216,7 +216,7 @@ func TestStructuredLLMPrecheckAsyncPollSpendAndSave(t *testing.T) {
 	if job.Status != "succeeded" || spendCalls.Load() != 1 || lastSpendRef != "aiskin-"+started.JobID {
 		t.Fatalf("unexpected job completion: job=%+v spendCalls=%d ref=%q", job, spendCalls.Load(), lastSpendRef)
 	}
-	if len(rt.Writes["daily_usage"]) == 0 || len(rt.Writes["stats"]) == 0 || len(rt.Writes["audit_log"]) == 0 {
+	if len(rt.Writes[dailyUsageShardKey(usageShardIndex(7))]) == 0 || len(rt.Writes["stats"]) == 0 || len(rt.Writes["audit_log"]) == 0 {
 		t.Fatalf("expected persistence Writes on terminal job poll, got %+v", rt.Writes)
 	}
 	pngRaw, err := base64.StdEncoding.DecodeString(job.PNGBase64)

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"math/big"
 	"net/http"
 	"net/url"
@@ -24,10 +25,14 @@ import (
 )
 
 const (
-	keyBindings = "bot_bindings"
-	keyCodes    = "bot_link_codes"
-	keyStats    = "bot_stats"
-	keyLogs     = "bot_logs"
+	keyBindingsLegacy  = "bot_bindings"
+	keyBindingsPrefix  = "bot_bindings_"
+	bindingShardCount  = 16
+	keyCodes           = "bot_link_codes"
+	keyStats           = "bot_stats"
+	keyLogs            = "bot_logs"
+	maxKVValueBytes    = 60000
+	maxActiveLinkCodes = 512
 
 	codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 	codeLength   = 8
@@ -215,7 +220,10 @@ func routeGetBindings(req sdk.RuntimeRequest) sdk.RuntimeResponse {
 		}),
 	}
 	if pruned {
-		resp.Writes = map[string]json.RawMessage{keyCodes: mustJSON(activeCodes)}
+		rawCodes := mustJSON(activeCodes)
+		if len(rawCodes) <= maxKVValueBytes {
+			resp.Writes = map[string]json.RawMessage{keyCodes: rawCodes}
+		}
 	}
 	return resp
 }
@@ -238,6 +246,9 @@ func routeCreateLinkCode(req sdk.RuntimeRequest) sdk.RuntimeResponse {
 		filtered = append(filtered, c)
 		used[c.Code] = true
 	}
+	if len(filtered) >= maxActiveLinkCodes {
+		return errResp(507, "当前待绑定码数量已达上限，请稍后再试")
+	}
 	code, err := generateLinkCode(used)
 	if err != nil {
 		return errResp(500, "生成绑定码失败")
@@ -248,10 +259,14 @@ func routeCreateLinkCode(req sdk.RuntimeRequest) sdk.RuntimeResponse {
 		ExpiresAt: now.Add(codeTTL).Unix(),
 	}
 	filtered = append(filtered, entry)
+	rawCodes := mustJSON(filtered)
+	if len(rawCodes) > maxKVValueBytes {
+		return errResp(507, "当前待绑定码存储已达上限，请稍后再试")
+	}
 	return sdk.RuntimeResponse{
 		Status: 200,
 		Body:   mustJSON(entry),
-		Writes: map[string]json.RawMessage{keyCodes: mustJSON(filtered)},
+		Writes: map[string]json.RawMessage{keyCodes: rawCodes},
 	}
 }
 
@@ -273,10 +288,12 @@ func routeUnlink(req sdk.RuntimeRequest) sdk.RuntimeResponse {
 	}
 	bindings, _, _, _ := loadState(req.Data)
 	kept := make([]botBinding, 0, len(bindings))
+	touched := map[int]bool{}
 	removed := false
 	for _, b := range bindings {
 		if b.UserID == req.Principal.ID && b.Platform == plat && (extID == "" || b.ExternalID == extID) {
 			removed = true
+			touched[bindingShardIndex(b.Platform, b.ExternalID)] = true
 			continue
 		}
 		kept = append(kept, b)
@@ -284,10 +301,14 @@ func routeUnlink(req sdk.RuntimeRequest) sdk.RuntimeResponse {
 	if !removed {
 		return errResp(404, "未找到对应的群聊绑定记录")
 	}
+	writes, err := buildBindingShardWrites(req.Data, kept, touched)
+	if err != nil {
+		return errResp(507, err.Error())
+	}
 	return sdk.RuntimeResponse{
 		Status: 200,
 		Body:   mustJSON(map[string]bool{"unlinked": true}),
-		Writes: map[string]json.RawMessage{keyBindings: mustJSON(kept)},
+		Writes: writes,
 	}
 }
 
@@ -354,7 +375,10 @@ func routeBotCommand(ctx context.Context, cfg bridgeConfig, req sdk.RuntimeReque
 	activeCodes, pruned := pruneCodes(codes, now)
 	writes := map[string]json.RawMessage{}
 	if pruned {
-		writes[keyCodes] = mustJSON(activeCodes)
+		rawCodes := mustJSON(activeCodes)
+		if len(rawCodes) <= maxKVValueBytes {
+			writes[keyCodes] = rawCodes
+		}
 	}
 	recordCmd := func(ok bool, status int, msg string) {
 		stats.Commands++
@@ -368,7 +392,7 @@ func routeBotCommand(ctx context.Context, cfg bridgeConfig, req sdk.RuntimeReque
 			Message:   airelay.RedactSecret(msg, cfg.BotAPISecret, cfg.PushToken),
 		})
 		writes[keyStats] = mustJSON(stats)
-		writes[keyLogs] = mustJSON(logs)
+		writes[keyLogs] = encodeBoundedLogs(logs)
 	}
 
 	findBinding := func() (int, *botBinding) {
@@ -397,22 +421,23 @@ func routeBotCommand(ctx context.Context, cfg bridgeConfig, req sdk.RuntimeReque
 			}
 		}
 		if matchIdx < 0 {
-			recordCmd(false, 404, "绑定码无效或已过期")
-			return sdk.RuntimeResponse{Status: 404, Body: mustJSON(map[string]any{"ok": false, "error": "绑定码无效或已过期", "reply": "绑定码无效或已过期，请在站点工具页重新生成。"}), Writes: writes}
+			return sdk.RuntimeResponse{Status: 404, Body: mustJSON(map[string]any{"ok": false, "error": "绑定码无效或已过期", "reply": "绑定码无效或已过期，请在站点工具页重新生成。"})}
 		}
 		matched := activeCodes[matchIdx]
 		for _, b := range bindings {
 			if b.Platform == plat && b.ExternalID == extID && b.UserID != matched.UserID {
-				recordCmd(false, 409, "该群聊账号已绑定其他站点用户")
-				return sdk.RuntimeResponse{Status: 409, Body: mustJSON(map[string]any{"ok": false, "error": "该群聊账号已绑定其他站点用户", "reply": "该群聊账号已绑定其他站点用户，请先解绑。"}), Writes: writes}
+				return sdk.RuntimeResponse{Status: 409, Body: mustJSON(map[string]any{"ok": false, "error": "该群聊账号已绑定其他站点用户", "reply": "该群聊账号已绑定其他站点用户，请先解绑。"})}
 			}
 			if b.Platform == plat && b.UserID == matched.UserID && b.ExternalID != extID {
-				recordCmd(false, 409, "该站点账号已绑定同平台其他群聊账号")
-				return sdk.RuntimeResponse{Status: 409, Body: mustJSON(map[string]any{"ok": false, "error": "该站点账号已绑定同平台其他群聊账号", "reply": "该站点账号已绑定同平台其他群聊账号，请先在站点解绑。"}), Writes: writes}
+				return sdk.RuntimeResponse{Status: 409, Body: mustJSON(map[string]any{"ok": false, "error": "该站点账号已绑定同平台其他群聊账号", "reply": "该站点账号已绑定同平台其他群聊账号，请先在站点解绑。"})}
 			}
 		}
 		// Consume one-time code immediately.
 		nextCodes := append(slices.Clone(activeCodes[:matchIdx]), activeCodes[matchIdx+1:]...)
+		rawCodes := mustJSON(nextCodes)
+		if len(rawCodes) > maxKVValueBytes {
+			return errResp(507, "绑定码存储容量超限，请稍后再试")
+		}
 		// Replace existing identical binding cleanly to update externalName/timestamp.
 		nextBindings := make([]botBinding, 0, len(bindings)+1)
 		for _, b := range bindings {
@@ -428,8 +453,16 @@ func routeBotCommand(ctx context.Context, cfg bridgeConfig, req sdk.RuntimeReque
 			ExternalName: extName,
 			BoundAt:      now,
 		})
-		writes[keyCodes] = mustJSON(nextCodes)
-		writes[keyBindings] = mustJSON(nextBindings)
+		shardWrites, err := buildBindingShardWrites(req.Data, nextBindings, map[int]bool{
+			bindingShardIndex(plat, extID): true,
+		})
+		if err != nil {
+			return errResp(507, err.Error())
+		}
+		for k, v := range shardWrites {
+			writes[k] = v
+		}
+		writes[keyCodes] = rawCodes
 		recordCmd(true, 200, fmt.Sprintf("user#%d 绑定成功", matched.UserID))
 		return sdk.RuntimeResponse{
 			Status: 200,
@@ -453,7 +486,15 @@ func routeBotCommand(ctx context.Context, cfg bridgeConfig, req sdk.RuntimeReque
 			return errResp(404, "当前群聊账号尚未绑定")
 		}
 		nextBindings := append(slices.Clone(bindings[:idx]), bindings[idx+1:]...)
-		writes[keyBindings] = mustJSON(nextBindings)
+		shardWrites, err := buildBindingShardWrites(req.Data, nextBindings, map[int]bool{
+			bindingShardIndex(plat, extID): true,
+		})
+		if err != nil {
+			return errResp(507, err.Error())
+		}
+		for k, v := range shardWrites {
+			writes[k] = v
+		}
 		recordCmd(true, 200, "已解绑")
 		return sdk.RuntimeResponse{
 			Status: 200,
@@ -480,11 +521,13 @@ func routeBotCommand(ctx context.Context, cfg bridgeConfig, req sdk.RuntimeReque
 		if err != nil {
 			var apiErr *hostclient.APIError
 			if errors.As(err, &apiErr) {
-				recordCmd(false, apiErr.Status, apiErr.Message)
-				return sdk.RuntimeResponse{Status: apiErr.Status, Body: mustJSON(map[string]any{"ok": false, "error": apiErr.Message, "reply": apiErr.Message}), Writes: writes}
+				status := apiErr.Status
+				if status < 400 {
+					status = 502
+				}
+				return sdk.RuntimeResponse{Status: status, Body: mustJSON(map[string]any{"ok": false, "error": apiErr.Message, "reply": apiErr.Message})}
 			}
-			recordCmd(false, 503, "签到请求失败")
-			return sdk.RuntimeResponse{Status: 503, Body: mustJSON(map[string]any{"ok": false, "error": "签到服务暂不可用"}), Writes: writes}
+			return sdk.RuntimeResponse{Status: 503, Body: mustJSON(map[string]any{"ok": false, "error": "签到服务暂不可用"})}
 		}
 		reply := fmt.Sprintf("签到成功（%s）！获得 %d 积分，当前余额 %s。", res.Day, res.Rewarded, res.Balance)
 		if res.AlreadyCheckedIn {
@@ -632,7 +675,7 @@ func routeAdminTestPush(ctx context.Context, cfg bridgeConfig, req sdk.RuntimeRe
 		Body:   mustJSON(map[string]any{"ok": ok, "statusCode": status, "message": msg}),
 		Writes: map[string]json.RawMessage{
 			keyStats: mustJSON(stats),
-			keyLogs:  mustJSON(logs),
+			keyLogs:  encodeBoundedLogs(logs),
 		},
 	}
 }
@@ -674,7 +717,7 @@ func handleEvent(ctx context.Context, cfg bridgeConfig, req sdk.RuntimeRequest) 
 		Body:   mustJSON(map[string]any{"ok": ok, "statusCode": status, "message": msg}),
 		Writes: map[string]json.RawMessage{
 			keyStats: mustJSON(stats),
-			keyLogs:  mustJSON(logs),
+			keyLogs:  encodeBoundedLogs(logs),
 		},
 	}
 }
@@ -802,27 +845,112 @@ func pruneCodes(codes []botLinkCode, nowUnix int64) ([]botLinkCode, bool) {
 	return out, pruned
 }
 
+func bindingShardIndex(platform, externalID string) int {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(strings.ToLower(strings.TrimSpace(platform))))
+	_, _ = h.Write([]byte{':'})
+	_, _ = h.Write([]byte(strings.TrimSpace(externalID)))
+	return int(h.Sum32() % bindingShardCount)
+}
+
+func bindingShardKey(idx int) string {
+	return fmt.Sprintf("%s%x", keyBindingsPrefix, idx)
+}
+
+func isNonNullJSON(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null"))
+}
+
+func hasLegacyBindingsKey(data map[string]json.RawMessage) bool {
+	if data == nil {
+		return false
+	}
+	raw, ok := data[keyBindingsLegacy]
+	return ok && isNonNullJSON(raw)
+}
+
+func buildBindingShardWrites(data map[string]json.RawMessage, nextBindings []botBinding, touched map[int]bool) (map[string]json.RawMessage, error) {
+	var buckets [bindingShardCount][]botBinding
+	for _, b := range nextBindings {
+		idx := bindingShardIndex(b.Platform, b.ExternalID)
+		buckets[idx] = append(buckets[idx], b)
+	}
+	legacyPresent := hasLegacyBindingsKey(data)
+	writes := map[string]json.RawMessage{}
+	for idx := range bindingShardCount {
+		shouldWrite := touched[idx] || (legacyPresent && len(buckets[idx]) > 0)
+		if !shouldWrite {
+			continue
+		}
+		key := bindingShardKey(idx)
+		if len(buckets[idx]) == 0 {
+			if data != nil && isNonNullJSON(data[key]) {
+				writes[key] = json.RawMessage("null")
+			}
+			continue
+		}
+		raw := mustJSON(buckets[idx])
+		if len(raw) > maxKVValueBytes {
+			return nil, errors.New("群聊绑定分片存储已达单键容量上限，请联系管理员清理历史绑定")
+		}
+		writes[key] = raw
+	}
+	if legacyPresent {
+		writes[keyBindingsLegacy] = json.RawMessage("null")
+	}
+	return writes, nil
+}
+
 func loadState(data map[string]json.RawMessage) ([]botBinding, []botLinkCode, botStats, []botLog) {
-	var bindings []botBinding
+	bindings := []botBinding{}
 	var codes []botLinkCode
 	var stats botStats
 	var logs []botLog
 	if data != nil {
-		if raw, ok := data[keyBindings]; ok && len(raw) > 0 {
-			_ = json.Unmarshal(raw, &bindings)
+		indexByKey := map[string]int{}
+		mergeBindings := func(raw json.RawMessage) {
+			if !isNonNullJSON(raw) {
+				return
+			}
+			var items []botBinding
+			if json.Unmarshal(raw, &items) != nil {
+				return
+			}
+			for _, b := range items {
+				plat := strings.ToLower(strings.TrimSpace(b.Platform))
+				extID := strings.TrimSpace(b.ExternalID)
+				if plat == "" || extID == "" {
+					continue
+				}
+				b.Platform = plat
+				b.ExternalID = extID
+				k := plat + ":" + extID
+				if pos, exists := indexByKey[k]; exists {
+					bindings[pos] = b
+				} else {
+					indexByKey[k] = len(bindings)
+					bindings = append(bindings, b)
+				}
+			}
 		}
-		if raw, ok := data[keyCodes]; ok && len(raw) > 0 {
+		if raw, ok := data[keyBindingsLegacy]; ok {
+			mergeBindings(raw)
+		}
+		for idx := range bindingShardCount {
+			if raw, ok := data[bindingShardKey(idx)]; ok {
+				mergeBindings(raw)
+			}
+		}
+		if raw, ok := data[keyCodes]; ok && isNonNullJSON(raw) {
 			_ = json.Unmarshal(raw, &codes)
 		}
-		if raw, ok := data[keyStats]; ok && len(raw) > 0 {
+		if raw, ok := data[keyStats]; ok && isNonNullJSON(raw) {
 			_ = json.Unmarshal(raw, &stats)
 		}
-		if raw, ok := data[keyLogs]; ok && len(raw) > 0 {
+		if raw, ok := data[keyLogs]; ok && isNonNullJSON(raw) {
 			_ = json.Unmarshal(raw, &logs)
 		}
-	}
-	if bindings == nil {
-		bindings = []botBinding{}
 	}
 	if codes == nil {
 		codes = []botLinkCode{}
@@ -834,11 +962,26 @@ func loadState(data map[string]json.RawMessage) ([]botBinding, []botLinkCode, bo
 }
 
 func appendLog(logs []botLog, entry botLog) []botLog {
+	if utf8.RuneCountInString(entry.Message) > 240 {
+		entry.Message = string([]rune(entry.Message)[:240]) + "…"
+	}
 	logs = append(logs, entry)
 	if len(logs) > maxBotLogs {
 		logs = logs[len(logs)-maxBotLogs:]
 	}
 	return logs
+}
+
+func encodeBoundedLogs(logs []botLog) json.RawMessage {
+	trimmed := logs
+	for len(trimmed) > 0 {
+		raw := mustJSON(trimmed)
+		if len(raw) <= maxKVValueBytes {
+			return raw
+		}
+		trimmed = trimmed[1:]
+	}
+	return json.RawMessage("[]")
 }
 
 func errResp(status int, msg string) sdk.RuntimeResponse {

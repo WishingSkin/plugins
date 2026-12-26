@@ -128,8 +128,8 @@
         "key": "timeout_seconds",
         "label": "单次 AI 重绘超时秒数",
         "type": "number",
-        "default": 120,
-        "description": "有效范围 15–300 秒（推理模型建议 120–240 秒）"
+        "default": 85,
+        "description": "有效范围 15–85 秒（同步路由受宿主 90 秒上限约束，默认 85 秒）"
       },
       {
         "key": "allow_byok",

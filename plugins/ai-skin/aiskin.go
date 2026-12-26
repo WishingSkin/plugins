@@ -37,6 +37,13 @@ const (
 	histItemPrefix        = "hist_item:"
 	maxAuditLogs          = 50
 	jobTTL                = 15 * time.Minute
+
+	usageShardCount       = 16
+	dailyUsageLegacyKey   = "daily_usage"
+	dailyUsagePrefix      = "daily_usage_"
+	monthlyUsageLegacyKey = "monthly_usage"
+	monthlyUsagePrefix    = "monthly_usage_"
+	maxKVValueBytes       = 60000
 )
 
 const (
@@ -191,21 +198,25 @@ type aiHistoryView struct {
 }
 
 type jobManager struct {
-	mu             sync.Mutex
-	hydrated       bool
-	jobs           map[string]*aiJob
-	activeByUser   map[int64]string
-	lastSubmit     map[int64]time.Time
-	lastBYOKTest   map[int64]time.Time
-	dailyUsage     map[string]map[int64]int
-	monthlyUsage   map[string]map[int64]int
-	historyIndex   map[int64][]string
-	historyItems   map[string]*aiHistoryItem
-	dirtyHistUsers map[int64]bool
-	dirtyHistItems map[string]bool
-	stats          aiStats
-	logs           []aiAuditEntry
-	dirty          bool
+	mu                     sync.Mutex
+	hydrated               bool
+	jobs                   map[string]*aiJob
+	activeByUser           map[int64]string
+	lastSubmit             map[int64]time.Time
+	lastBYOKTest           map[int64]time.Time
+	dailyUsage             map[string]map[int64]int
+	monthlyUsage           map[string]map[int64]int
+	legacyDailyPresent     bool
+	legacyMonthlyPresent   bool
+	persistedDailyShards   [usageShardCount]bool
+	persistedMonthlyShards [usageShardCount]bool
+	historyIndex           map[int64][]string
+	historyItems           map[string]*aiHistoryItem
+	dirtyHistUsers         map[int64]bool
+	dirtyHistItems         map[string]bool
+	stats                  aiStats
+	logs                   []aiAuditEntry
+	dirty                  bool
 }
 
 var manager = newJobManager()
@@ -1522,47 +1533,51 @@ func (m *jobManager) hydrateLocked(data map[string]json.RawMessage) {
 			}
 		}
 	}
-	if raw, ok := data["daily_usage"]; ok && len(raw) > 0 {
-		var parsed map[string]map[string]int
-		if json.Unmarshal(raw, &parsed) == nil {
-			cutoff := utcDateKey(time.Now().AddDate(0, 0, -2))
-			for day, perUser := range parsed {
-				if day < cutoff {
-					continue
-				}
-				if m.dailyUsage[day] == nil {
-					m.dailyUsage[day] = map[int64]int{}
-				}
-				for uidStr, cnt := range perUser {
-					if uid, err := strconv.ParseInt(uidStr, 10, 64); err == nil && cnt > m.dailyUsage[day][uid] {
-						m.dailyUsage[day][uid] = cnt
-					}
-				}
-			}
-		}
-	}
-
-	if raw, ok := data["monthly_usage"]; ok && len(raw) > 0 {
-		var parsed map[string]map[string]int
-		if json.Unmarshal(raw, &parsed) == nil {
-			cutoff := utcMonthKey(time.Now().UTC().AddDate(0, -1, 0))
-			for month, perUser := range parsed {
-				if month < cutoff {
-					continue
-				}
-				if m.monthlyUsage[month] == nil {
-					m.monthlyUsage[month] = map[int64]int{}
-				}
-				for uidStr, cnt := range perUser {
-					if uid, err := strconv.ParseInt(uidStr, 10, 64); err == nil && cnt > m.monthlyUsage[month][uid] {
-						m.monthlyUsage[month][uid] = cnt
-					}
-				}
-			}
-		}
-	}
-
 	now := time.Now().UTC()
+	dailyCutoff := utcDateKey(now.AddDate(0, 0, -2))
+	mergeUsageMap := func(dst map[string]map[int64]int, raw json.RawMessage, cutoff string) {
+		var parsed map[string]map[string]int
+		if json.Unmarshal(raw, &parsed) != nil {
+			return
+		}
+		for period, perUser := range parsed {
+			if period < cutoff {
+				continue
+			}
+			if dst[period] == nil {
+				dst[period] = map[int64]int{}
+			}
+			for uidStr, cnt := range perUser {
+				if uid, err := strconv.ParseInt(uidStr, 10, 64); err == nil && cnt > dst[period][uid] {
+					dst[period][uid] = cnt
+				}
+			}
+		}
+	}
+
+	if raw, ok := data[dailyUsageLegacyKey]; ok && isNonNullJSON(raw) {
+		m.legacyDailyPresent = true
+		mergeUsageMap(m.dailyUsage, raw, dailyCutoff)
+	}
+	for idx := range usageShardCount {
+		if raw, ok := data[dailyUsageShardKey(idx)]; ok && isNonNullJSON(raw) {
+			m.persistedDailyShards[idx] = true
+			mergeUsageMap(m.dailyUsage, raw, dailyCutoff)
+		}
+	}
+
+	monthCutoff := prevMonthCutoff(now)
+	if raw, ok := data[monthlyUsageLegacyKey]; ok && isNonNullJSON(raw) {
+		m.legacyMonthlyPresent = true
+		mergeUsageMap(m.monthlyUsage, raw, monthCutoff)
+	}
+	for idx := range usageShardCount {
+		if raw, ok := data[monthlyUsageShardKey(idx)]; ok && isNonNullJSON(raw) {
+			m.persistedMonthlyShards[idx] = true
+			mergeUsageMap(m.monthlyUsage, raw, monthCutoff)
+		}
+	}
+
 	for k, raw := range data {
 		if !strings.HasPrefix(k, histItemPrefix) || len(raw) == 0 {
 			continue
@@ -2312,8 +2327,9 @@ func (m *jobManager) clearLogs() map[string]json.RawMessage {
 }
 
 func (m *jobManager) buildPersistenceWritesLocked() map[string]json.RawMessage {
-	cutoff := utcDateKey(time.Now().AddDate(0, 0, -2))
-	usageOut := map[string]map[string]int{}
+	now := time.Now().UTC()
+	cutoff := utcDateKey(now.AddDate(0, 0, -2))
+	var dailyShards [usageShardCount]map[string]map[string]int
 	for day, perUser := range m.dailyUsage {
 		if day < cutoff {
 			delete(m.dailyUsage, day)
@@ -2322,18 +2338,23 @@ func (m *jobManager) buildPersistenceWritesLocked() map[string]json.RawMessage {
 		if len(perUser) == 0 {
 			continue
 		}
-		inner := map[string]int{}
 		for uid, cnt := range perUser {
-			if cnt > 0 {
-				inner[strconv.FormatInt(uid, 10)] = cnt
+			if cnt <= 0 {
+				continue
 			}
-		}
-		if len(inner) > 0 {
-			usageOut[day] = inner
+			idx := usageShardIndex(uid)
+			if dailyShards[idx] == nil {
+				dailyShards[idx] = map[string]map[string]int{}
+			}
+			if dailyShards[idx][day] == nil {
+				dailyShards[idx][day] = map[string]int{}
+			}
+			dailyShards[idx][day][strconv.FormatInt(uid, 10)] = cnt
 		}
 	}
-	monthCutoff := utcMonthKey(time.Now().UTC().AddDate(0, -1, 0))
-	monthlyOut := map[string]map[string]int{}
+
+	monthCutoff := prevMonthCutoff(now)
+	var monthlyShards [usageShardCount]map[string]map[string]int
 	for month, perUser := range m.monthlyUsage {
 		if month < monthCutoff {
 			delete(m.monthlyUsage, month)
@@ -2342,34 +2363,77 @@ func (m *jobManager) buildPersistenceWritesLocked() map[string]json.RawMessage {
 		if len(perUser) == 0 {
 			continue
 		}
-		inner := map[string]int{}
 		for uid, cnt := range perUser {
-			if cnt > 0 {
-				inner[strconv.FormatInt(uid, 10)] = cnt
+			if cnt <= 0 {
+				continue
 			}
-		}
-		if len(inner) > 0 {
-			monthlyOut[month] = inner
+			idx := usageShardIndex(uid)
+			if monthlyShards[idx] == nil {
+				monthlyShards[idx] = map[string]map[string]int{}
+			}
+			if monthlyShards[idx][month] == nil {
+				monthlyShards[idx][month] = map[string]int{}
+			}
+			monthlyShards[idx][month][strconv.FormatInt(uid, 10)] = cnt
 		}
 	}
+
 	out := map[string]json.RawMessage{
-		"stats":         mustJSON(m.stats),
-		"audit_log":     mustJSON(m.logs),
-		"daily_usage":   mustJSON(usageOut),
-		"monthly_usage": mustJSON(monthlyOut),
+		"stats":     mustJSON(m.stats),
+		"audit_log": encodeBoundedAuditLogs(m.logs),
 	}
+	for idx := range usageShardCount {
+		key := dailyUsageShardKey(idx)
+		if len(dailyShards[idx]) > 0 {
+			if raw, ok := encodeBoundedUsageShard(dailyShards[idx], utcDateKey(now)); ok {
+				out[key] = raw
+				m.persistedDailyShards[idx] = true
+			}
+		} else if m.persistedDailyShards[idx] {
+			out[key] = json.RawMessage("null")
+			m.persistedDailyShards[idx] = false
+		}
+	}
+	if m.legacyDailyPresent {
+		out[dailyUsageLegacyKey] = json.RawMessage("null")
+		m.legacyDailyPresent = false
+	}
+
+	for idx := range usageShardCount {
+		key := monthlyUsageShardKey(idx)
+		if len(monthlyShards[idx]) > 0 {
+			if raw, ok := encodeBoundedUsageShard(monthlyShards[idx], utcMonthKey(now)); ok {
+				out[key] = raw
+				m.persistedMonthlyShards[idx] = true
+			}
+		} else if m.persistedMonthlyShards[idx] {
+			out[key] = json.RawMessage("null")
+			m.persistedMonthlyShards[idx] = false
+		}
+	}
+	if m.legacyMonthlyPresent {
+		out[monthlyUsageLegacyKey] = json.RawMessage("null")
+		m.legacyMonthlyPresent = false
+	}
+
 	for uid := range m.dirtyHistUsers {
 		ids := m.historyIndex[uid]
 		if ids == nil {
 			ids = []string{}
 		}
-		out[histIdxPrefix+strconv.FormatInt(uid, 10)] = mustJSON(ids)
+		raw := mustJSON(ids)
+		if len(raw) <= maxKVValueBytes {
+			out[histIdxPrefix+strconv.FormatInt(uid, 10)] = raw
+		}
 		delete(m.dirtyHistUsers, uid)
 	}
 	for jobID, upsert := range m.dirtyHistItems {
 		if upsert {
 			if item := m.historyItems[jobID]; item != nil {
-				out[histItemPrefix+jobID] = mustJSON(item)
+				raw := mustJSON(item)
+				if len(raw) <= maxKVValueBytes {
+					out[histItemPrefix+jobID] = raw
+				}
 			}
 		} else {
 			out[histItemPrefix+jobID] = json.RawMessage("null")
@@ -2427,6 +2491,76 @@ func utcDateKey(t time.Time) string {
 
 func utcMonthKey(t time.Time) string {
 	return t.UTC().Format("2006-01")
+}
+
+func prevMonthCutoff(now time.Time) string {
+	u := now.UTC()
+	firstOfMonth := time.Date(u.Year(), u.Month(), 1, 0, 0, 0, 0, time.UTC)
+	return utcMonthKey(firstOfMonth.AddDate(0, -1, 0))
+}
+
+func usageShardIndex(uid int64) int {
+	if uid < 0 {
+		uid = -uid
+	}
+	return int(uid % usageShardCount)
+}
+
+func dailyUsageShardKey(idx int) string {
+	return fmt.Sprintf("%s%x", dailyUsagePrefix, idx)
+}
+
+func monthlyUsageShardKey(idx int) string {
+	return fmt.Sprintf("%s%x", monthlyUsagePrefix, idx)
+}
+
+func isNonNullJSON(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null"))
+}
+
+func encodeBoundedUsageShard(shard map[string]map[string]int, currentPeriod string) (json.RawMessage, bool) {
+	raw := mustJSON(shard)
+	if len(raw) <= maxKVValueBytes {
+		return raw, true
+	}
+	// If the shard exceeds the KV byte limit, retain only the current period first.
+	if cur, ok := shard[currentPeriod]; ok && len(cur) > 0 {
+		trimmed := map[string]map[string]int{currentPeriod: cur}
+		if rawCur := mustJSON(trimmed); len(rawCur) <= maxKVValueBytes {
+			return rawCur, true
+		}
+		// Still oversized: keep deterministic subset of entries within budget.
+		keys := make([]string, 0, len(cur))
+		for k := range cur {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		capped := map[string]int{}
+		for _, k := range keys {
+			capped[k] = cur[k]
+			if len(mustJSON(map[string]map[string]int{currentPeriod: capped})) > maxKVValueBytes {
+				delete(capped, k)
+				break
+			}
+		}
+		if len(capped) > 0 {
+			return mustJSON(map[string]map[string]int{currentPeriod: capped}), true
+		}
+	}
+	return nil, false
+}
+
+func encodeBoundedAuditLogs(logs []aiAuditEntry) json.RawMessage {
+	trimmed := logs
+	for len(trimmed) > 0 {
+		raw := mustJSON(trimmed)
+		if len(raw) <= maxKVValueBytes {
+			return raw
+		}
+		trimmed = trimmed[:len(trimmed)-1]
+	}
+	return json.RawMessage("[]")
 }
 
 func isLoopbackURL(raw string) bool {

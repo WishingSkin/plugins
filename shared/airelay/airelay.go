@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
@@ -35,6 +36,22 @@ type PresetProfile struct {
 
 var (
 	reVersionSegment = regexp.MustCompile(`(?i)^v\d+(?:alpha|beta|\.\d+)*$`)
+
+	cloudMetadataPrefix = netip.MustParsePrefix("100.100.100.200/32")
+	specialNonPublicPrefixes = []netip.Prefix{
+		netip.MustParsePrefix("100.64.0.0/10"),   // RFC 6598 CGNAT
+		netip.MustParsePrefix("0.0.0.0/8"),       // RFC 1122 "this network"
+		netip.MustParsePrefix("192.0.0.0/24"),    // RFC 6890 IETF Protocol Assignments
+		netip.MustParsePrefix("192.0.2.0/24"),    // RFC 5737 TEST-NET-1
+		netip.MustParsePrefix("198.18.0.0/15"),   // RFC 2544 Benchmarking
+		netip.MustParsePrefix("198.51.100.0/24"), // RFC 5737 TEST-NET-2
+		netip.MustParsePrefix("203.0.113.0/24"),  // RFC 5737 TEST-NET-3
+		netip.MustParsePrefix("240.0.0.0/4"),     // RFC 1112 Reserved / Broadcast
+		netip.MustParsePrefix("::/128"),          // IPv6 Unspecified
+		netip.MustParsePrefix("100::/64"),        // RFC 6666 Discard-Only
+		netip.MustParsePrefix("2001:db8::/32"),   // RFC 3849 Documentation
+		netip.MustParsePrefix("fec0::/10"),       // RFC 3879 Deprecated Site-Local
+	}
 
 	transportPublic           = newSafeTransport(false, false, false)
 	transportPrivate          = newSafeTransport(true, false, false)
@@ -84,10 +101,49 @@ func LookupPreset(id string) (PresetProfile, bool) {
 	return PresetProfile{}, false
 }
 
-// IsForbiddenIP reports whether ip falls into link-local, multicast, or unspecified ranges
-// that must never be reached by outbound plugin requests.
+// IsForbiddenIP reports whether ip falls into link-local, multicast, unspecified,
+// or cloud metadata ranges (including 100.100.100.200/32) that must never be reached
+// by outbound plugin requests.
 func IsForbiddenIP(ip net.IP) bool {
-	return ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified()
+	if ip == nil {
+		return true
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		ip = ip4
+	}
+	if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return true
+	}
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return true
+	}
+	return cloudMetadataPrefix.Contains(addr.Unmap())
+}
+
+// IsSpecialOrNonPublicIP reports whether ip is non-public, private, loopback, forbidden,
+// or falls within special-use / reserved ranges (CGNAT, TEST-NET, benchmarking, reserved, etc.).
+func IsSpecialOrNonPublicIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		ip = ip4
+	}
+	if IsForbiddenIP(ip) || ip.IsLoopback() || ip.IsPrivate() || !ip.IsGlobalUnicast() {
+		return true
+	}
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return true
+	}
+	addr = addr.Unmap()
+	for _, p := range specialNonPublicPrefixes {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
 }
 
 // ValidateTargetURL validates rawURL according to opts and returns the parsed URL
@@ -120,7 +176,7 @@ func ValidateTargetURL(rawURL string, opts ClientOptions) (*url.URL, bool, error
 			if isLoopbackHost {
 				return nil, false, errors.New("自带 API Key 模式禁止访问本机回环地址")
 			}
-			if ipLit != nil && (IsForbiddenIP(ipLit) || ipLit.IsLoopback() || ipLit.IsPrivate() || !ipLit.IsGlobalUnicast()) {
+			if ipLit != nil && IsSpecialOrNonPublicIP(ipLit) {
 				return nil, false, errors.New("自带 API Key 模式禁止访问内网或保留 IP 地址")
 			}
 		}
@@ -138,6 +194,9 @@ func ValidateTargetURL(rawURL string, opts ClientOptions) (*url.URL, bool, error
 	}
 	if ipLit != nil && IsForbiddenIP(ipLit) {
 		return nil, false, errors.New("禁止访问链路本地或元数据保留 IP 地址")
+	}
+	if ipLit != nil && !opts.AllowPrivate && !isLoopbackHost && IsSpecialOrNonPublicIP(ipLit) {
+		return nil, false, errors.New("默认禁止访问内网或保留 IP 地址，如需对接局域网节点请在后台启用允许内网")
 	}
 	return u, isLoopbackHost, nil
 }
@@ -177,8 +236,8 @@ func newSafeTransport(allowPrivate, strictPublicHTTPS, allowLoopbackForTest bool
 						}
 						continue
 					}
-					if ip.IsLoopback() || ip.IsPrivate() || !ip.IsGlobalUnicast() {
-						return nil, errors.New("自带 API Key 模式禁止访问内网或回环地址")
+					if IsSpecialOrNonPublicIP(ip) {
+						return nil, errors.New("自带 API Key 模式禁止访问内网或保留地址")
 					}
 					continue
 				}
@@ -186,8 +245,8 @@ func newSafeTransport(allowPrivate, strictPublicHTTPS, allowLoopbackForTest bool
 					if !ip.IsLoopback() {
 						return nil, errors.New("回环域名必须解析到本机回环地址")
 					}
-				} else if (ip.IsLoopback() || ip.IsPrivate()) && !allowPrivate {
-					return nil, errors.New("默认禁止访问内网 IP，如需对接局域网节点请在后台启用允许内网")
+				} else if !allowPrivate && IsSpecialOrNonPublicIP(ip) {
+					return nil, errors.New("默认禁止访问内网或保留 IP，如需对接局域网节点请在后台启用允许内网")
 				}
 			}
 			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), p))

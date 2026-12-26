@@ -25,7 +25,7 @@
   - `POST /ai/models`（`user`，按 BYOK 或管理员默认配置拉取上游可用模型列表）
   - `POST /ai/test`（`user`，测试文本 JSON 协议或图像接口连通性）
   - `POST /ai/redraw`（`user`，执行矩形选区 AI 局部重绘）
-- **配置项**：`default_engine`（`auto` / `structured_llm` / `image_api`）、`llm_api_url`、`llm_api_key`（`secret`）、`llm_model`、`llm_api_format`、`llm_response_mode`、`llm_reasoning_effort`、`image_api_url`、`image_api_key`（`secret`）、`image_model`、`image_api_format`（`auto` / `openai_images` / `openai_chat_image` / `gemini`）、`image_response_mode`、`timeout_seconds`（15–300）、`allow_byok`（默认 `true`）、`allow_private_api`（默认 `false`）
+- **配置项**：`default_engine`（`auto` / `structured_llm` / `image_api`）、`llm_api_url`、`llm_api_key`（`secret`）、`llm_model`、`llm_api_format`、`llm_response_mode`、`llm_reasoning_effort`、`image_api_url`、`image_api_key`（`secret`）、`image_model`、`image_api_format`（`auto` / `openai_images` / `openai_chat_image` / `gemini`）、`image_response_mode`、`timeout_seconds`（15–85，默认 85，同步路由受宿主 90 秒上限约束）、`allow_byok`（默认 `true`）、`allow_private_api`（默认 `false`）
 
 ## 独立开发与构建
 

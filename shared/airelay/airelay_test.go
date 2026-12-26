@@ -49,6 +49,78 @@ func TestValidateTargetURLAndSSRF(t *testing.T) {
 	}
 }
 
+func TestReservedAndCloudMetadataIPBlocking(t *testing.T) {
+	// Alibaba Cloud metadata IP (plain IPv4 and IPv4-mapped IPv6) must ALWAYS be forbidden, even with AllowPrivate=true.
+	for _, rawIP := range []string{"100.100.100.200", "::ffff:100.100.100.200", "169.254.169.254", "::ffff:169.254.169.254"} {
+		ip := net.ParseIP(rawIP)
+		if !IsForbiddenIP(ip) {
+			t.Fatalf("IsForbiddenIP(%s) = false, want true", rawIP)
+		}
+		if !IsSpecialOrNonPublicIP(ip) {
+			t.Fatalf("IsSpecialOrNonPublicIP(%s) = false, want true", rawIP)
+		}
+	}
+	for _, rawURL := range []string{
+		"http://100.100.100.200/latest/meta-data",
+		"https://100.100.100.200/latest/meta-data",
+		"https://[::ffff:100.100.100.200]/latest/meta-data",
+	} {
+		if _, _, err := ValidateTargetURL(rawURL, ClientOptions{AllowPrivate: true}); err == nil {
+			t.Fatalf("ValidateTargetURL(%s, AllowPrivate=true) must reject cloud metadata IP", rawURL)
+		}
+		if _, _, err := ValidateTargetURL(rawURL, ClientOptions{StrictPublicHTTPS: true}); err == nil {
+			t.Fatalf("ValidateTargetURL(%s, StrictPublicHTTPS=true) must reject cloud metadata IP", rawURL)
+		}
+	}
+
+	// Special-use / reserved / non-public ranges must be blocked by IsSpecialOrNonPublicIP
+	// and rejected by ValidateTargetURL in both StrictPublicHTTPS and default (!AllowPrivate) modes.
+	specialIPs := []string{
+		"100.64.0.1",
+		"::ffff:100.64.0.1",
+		"0.0.0.1",
+		"192.0.0.1",
+		"192.0.2.1",
+		"198.18.0.1",
+		"198.51.100.1",
+		"203.0.113.1",
+		"240.0.0.1",
+		"::",
+		"100::1",
+		"2001:db8::1",
+		"fec0::1",
+		"127.0.0.1",
+		"10.0.0.1",
+	}
+	for _, rawIP := range specialIPs {
+		ip := net.ParseIP(rawIP)
+		if !IsSpecialOrNonPublicIP(ip) {
+			t.Fatalf("IsSpecialOrNonPublicIP(%s) = false, want true", rawIP)
+		}
+		host := rawIP
+		if strings.Contains(rawIP, ":") {
+			host = "[" + rawIP + "]"
+		}
+		target := "https://" + host + "/v1"
+		if _, _, err := ValidateTargetURL(target, ClientOptions{StrictPublicHTTPS: true}); err == nil {
+			t.Fatalf("ValidateTargetURL(%s, StrictPublicHTTPS=true) expected error", target)
+		}
+		if rawIP != "127.0.0.1" {
+			if _, _, err := ValidateTargetURL(target, ClientOptions{AllowPrivate: false}); err == nil {
+				t.Fatalf("ValidateTargetURL(%s, AllowPrivate=false) expected error", target)
+			}
+		}
+	}
+
+	// Public unicast IPs must pass IsSpecialOrNonPublicIP and ValidateTargetURL.
+	for _, pubIP := range []string{"8.8.8.8", "1.1.1.1", "2606:4700:4700::1111"} {
+		ip := net.ParseIP(pubIP)
+		if IsForbiddenIP(ip) || IsSpecialOrNonPublicIP(ip) {
+			t.Fatalf("public IP %s wrongly flagged as forbidden/non-public", pubIP)
+		}
+	}
+}
+
 func TestNewSafeClientBlocksRedirects(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "http://169.254.169.254/secret", http.StatusFound)

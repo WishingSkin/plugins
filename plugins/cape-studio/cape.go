@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"math"
@@ -166,6 +167,9 @@ func routeRenderCape(req sdk.RuntimeRequest) sdk.RuntimeResponse {
 	var bannerPreviewBase64 string
 	var cmd121, cmdLegacy string
 	if mode == "banner" {
+		if len(body.Layers) > maxBannerLayers {
+			return errResp(400, fmt.Sprintf("旗帜图案最多支持 %d 层", maxBannerLayers))
+		}
 		banner20 := renderBanner20x40(body.BaseColor, body.Layers, clothTexture)
 		front = downsampleBanner20x40(banner20, dstW)
 		bannerPrev, _ := skinpng.EncodePNG(skinpng.ScaleNearest(banner20, 80, 160))

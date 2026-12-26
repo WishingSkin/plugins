@@ -16,6 +16,8 @@ import (
 	"github.com/WishingSkin/plugins/shared/skinpng"
 )
 
+const maxBannerLayers = 16
+
 type dyeColorInfo struct {
 	ID    string      `json:"id"`
 	Label string      `json:"label"`
@@ -213,9 +215,9 @@ func parseNeedCoolShoesCode(code string) (string, []bannerLayer, bool) {
 		return baseDye.ID, nil, true
 	}
 	rest := strings.ToLower(s[1:])
-	layers := make([]bannerLayer, 0, 16)
+	layers := make([]bannerLayer, 0, maxBannerLayers)
 	pos := 0
-	for pos < len(rest) && len(layers) < 16 {
+	for pos < len(rest) && len(layers) < maxBannerLayers {
 		dye, okC := dyeByNeedCoolShoesChar(rest[pos])
 		if !okC {
 			return "", nil, false
@@ -297,6 +299,9 @@ func parseBannerShorthand(trimmed string) (string, []bannerLayer, error) {
 		patID, okP := normalizePatternID(pair[0])
 		dye, okC := dyeByKeyOrNum(pair[1])
 		if okP && okC {
+			if len(layers) >= maxBannerLayers {
+				return "", nil, fmt.Errorf("旗帜图案最多支持 %d 层", maxBannerLayers)
+			}
 			layers = append(layers, bannerLayer{Pattern: patID, Color: dye.ID})
 		}
 	}
@@ -342,8 +347,8 @@ func parseBannerCommand(raw string) (string, []bannerLayer, error) {
 		searchText = trimmed[idx:]
 	}
 
-	objs := reCompPatternObj.FindAllString(searchText, 32)
-	layers := make([]bannerLayer, 0, len(objs))
+	objs := reCompPatternObj.FindAllString(searchText, maxBannerLayers*4)
+	layers := make([]bannerLayer, 0, min(len(objs), maxBannerLayers))
 	for _, obj := range objs {
 		mp := reKVPattern.FindStringSubmatch(obj)
 		mc := reKVColor.FindStringSubmatch(obj)
@@ -353,6 +358,9 @@ func parseBannerCommand(raw string) (string, []bannerLayer, error) {
 		patID, okP := normalizePatternID(mp[1])
 		dye, okC := dyeByKeyOrNum(mc[1])
 		if okP && okC {
+			if len(layers) >= maxBannerLayers {
+				return "", nil, fmt.Errorf("旗帜图案最多支持 %d 层", maxBannerLayers)
+			}
 			layers = append(layers, bannerLayer{Pattern: patID, Color: dye.ID})
 		}
 	}

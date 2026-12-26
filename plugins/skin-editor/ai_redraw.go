@@ -29,8 +29,11 @@ import (
 
 const (
 	maxRedrawUpstreamBytes = 16 << 20
+	maxRedrawImageDim      = 4096
+	maxRedrawImagePixels   = 16_777_216
 	maxLLMPatchPixels      = 1024
-	redrawTimeout          = 120 * time.Second
+	redrawTimeout          = 85 * time.Second
+	maxRedrawTimeoutSec    = 85
 
 	engineStructuredLLM = "structured_llm"
 	engineImageAPI      = "image_api"
@@ -138,8 +141,8 @@ func parseEditorAIConfig(settings map[string]any) editorAIConfig {
 		sec := int(v)
 		if sec < 15 {
 			sec = 15
-		} else if sec > 300 {
-			sec = 300
+		} else if sec > maxRedrawTimeoutSec {
+			sec = maxRedrawTimeoutSec
 		}
 		cfg.Timeout = time.Duration(sec) * time.Second
 	}
@@ -676,9 +679,9 @@ func routeAIRedraw(ctx context.Context, req sdk.RuntimeRequest) sdk.RuntimeRespo
 		if err != nil {
 			return errResp(502, redactEditorSecret(err.Error(), cfg.APIKey))
 		}
-		decodedOut, _, err := image.Decode(bytes.NewReader(outBytes))
+		decodedOut, err := decodeBoundedImage(outBytes)
 		if err != nil {
-			return errResp(502, "无法解码上游返回的图像")
+			return errResp(502, err.Error())
 		}
 		patchResult = downsampleBoxMedian(skinpng.ToNRGBA(decodedOut), rc.W, rc.H)
 	}
@@ -707,6 +710,29 @@ func routeAIRedraw(ctx context.Context, req sdk.RuntimeRequest) sdk.RuntimeRespo
 			"rect":      rc,
 		}),
 	}
+}
+
+func decodeBoundedImage(raw []byte) (image.Image, error) {
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(raw))
+	if err != nil {
+		return nil, errors.New("无法解码上游返回的图像")
+	}
+	switch strings.ToLower(format) {
+	case "png", "jpeg", "gif":
+	default:
+		return nil, errors.New("上游返回了不支持的图像格式")
+	}
+	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > maxRedrawImageDim || cfg.Height > maxRedrawImageDim {
+		return nil, fmt.Errorf("上游返回图像尺寸超出安全限制（最大 %d×%d）", maxRedrawImageDim, maxRedrawImageDim)
+	}
+	if int64(cfg.Width)*int64(cfg.Height) > maxRedrawImagePixels {
+		return nil, fmt.Errorf("上游返回图像像素总量超出安全限制（上限 %d 像素）", maxRedrawImagePixels)
+	}
+	img, _, err := image.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return nil, errors.New("无法解码上游返回的图像")
+	}
+	return img, nil
 }
 
 func encodeCurrentPatchGrid(src *image.NRGBA, rc redrawRect) (map[string]string, []string) {

@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"net/http"
@@ -11,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/WishingSkin/plugins/shared/skinpng"
 	sdk "github.com/WishingSkin/WishingSkin/pkg/plugin"
@@ -491,5 +495,99 @@ func TestStructuredLLMPixelGridRedrawAndConfig(t *testing.T) {
 	})
 	if tooBigResp.Status != 400 || !strings.Contains(string(tooBigResp.Body), "1024") {
 		t.Fatalf("expected >1024px rejection, got %d %s", tooBigResp.Status, string(tooBigResp.Body))
+	}
+}
+
+func buildFakePNGHeader(width, height uint32) []byte {
+	var buf bytes.Buffer
+	// PNG signature
+	buf.Write([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'})
+	// IHDR chunk (13 bytes)
+	var ihdr [13]byte
+	binary.BigEndian.PutUint32(ihdr[0:4], width)
+	binary.BigEndian.PutUint32(ihdr[4:8], height)
+	ihdr[8] = 8 // bit depth
+	ihdr[9] = 6 // RGBA
+	var lenBuf [4]byte
+	binary.BigEndian.PutUint32(lenBuf[:], uint32(len(ihdr)))
+	buf.Write(lenBuf[:])
+	buf.WriteString("IHDR")
+	buf.Write(ihdr[:])
+	crc := crc32.NewIEEE()
+	_, _ = crc.Write([]byte("IHDR"))
+	_, _ = crc.Write(ihdr[:])
+	var crcBuf [4]byte
+	binary.BigEndian.PutUint32(crcBuf[:], crc.Sum32())
+	buf.Write(crcBuf[:])
+	return buf.Bytes()
+}
+
+func TestDecodeBoundedImageRejectsOversizedDimensions(t *testing.T) {
+	// 5000x5000 decompression bomb header must be rejected during DecodeConfig before allocating pixel memory.
+	bomb := buildFakePNGHeader(5000, 5000)
+	if _, err := decodeBoundedImage(bomb); err == nil || !strings.Contains(err.Error(), "尺寸超出安全限制") {
+		t.Fatalf("expected dimension limit error for 5000x5000 PNG, got %v", err)
+	}
+	wide := buildFakePNGHeader(4097, 4)
+	if _, err := decodeBoundedImage(wide); err == nil || !strings.Contains(err.Error(), "尺寸超出安全限制") {
+		t.Fatalf("expected dimension limit error for 4097x4 PNG, got %v", err)
+	}
+
+	// Valid small PNG decodes cleanly.
+	okImg := image.NewNRGBA(image.Rect(0, 0, 8, 8))
+	okPNG, _ := skinpng.EncodePNG(okImg)
+	decoded, err := decodeBoundedImage(okPNG)
+	if err != nil || decoded.Bounds().Dx() != 8 || decoded.Bounds().Dy() != 8 {
+		t.Fatalf("expected valid 8x8 PNG to decode, got err=%v", err)
+	}
+
+	// End-to-end: routeAIRedraw rejects oversized upstream image with 502.
+	allowEditorBYOKLoopbackForTest = true
+	defer func() { allowEditorBYOKLoopbackForTest = false }()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(bomb)
+	}))
+	defer srv.Close()
+
+	src := buildMannequinTemplate(false)
+	srcPNG, _ := skinpng.EncodePNG(src)
+	resp := routeAIRedraw(context.Background(), sdk.RuntimeRequest{
+		Principal: sdk.Principal{ID: 15},
+		Settings:  map[string]any{"allow_byok": true},
+		Body: mustJSON(map[string]any{
+			"engine":    "image_api",
+			"kind":      "skin",
+			"pngBase64": base64.StdEncoding.EncodeToString(srcPNG),
+			"rect":      redrawRect{X: 8, Y: 8, W: 4, H: 4},
+			"prompt":    "测试像素炸弹拦截",
+			"byok": map[string]any{
+				"enabled":   true,
+				"apiUrl":    srv.URL + "/v1/images/edits",
+				"apiKey":    "sk-bomb-test",
+				"apiFormat": "openai_images",
+			},
+		}),
+	})
+	if resp.Status != 502 || !strings.Contains(string(resp.Body), "尺寸超出安全限制") {
+		t.Fatalf("expected 502 dimension limit error from routeAIRedraw, got status=%d body=%s", resp.Status, string(resp.Body))
+	}
+}
+
+func TestParseEditorAIConfigTimeoutClampedTo85s(t *testing.T) {
+	if got := parseEditorAIConfig(nil).Timeout; got != 85*time.Second {
+		t.Fatalf("default timeout = %v, want 85s", got)
+	}
+	if got := parseEditorAIConfig(map[string]any{"timeout_seconds": float64(5)}).Timeout; got != 15*time.Second {
+		t.Fatalf("small timeout = %v, want 15s", got)
+	}
+	if got := parseEditorAIConfig(map[string]any{"timeout_seconds": float64(60)}).Timeout; got != 60*time.Second {
+		t.Fatalf("mid timeout = %v, want 60s", got)
+	}
+	if got := parseEditorAIConfig(map[string]any{"timeout_seconds": float64(120)}).Timeout; got != 85*time.Second {
+		t.Fatalf("120s timeout = %v, want clamped 85s", got)
+	}
+	if got := parseEditorAIConfig(map[string]any{"timeout_seconds": float64(300)}).Timeout; got != 85*time.Second {
+		t.Fatalf("300s timeout = %v, want clamped 85s", got)
 	}
 }

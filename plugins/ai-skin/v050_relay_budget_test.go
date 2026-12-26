@@ -57,10 +57,10 @@ func TestMonthlyUserAndSiteBudgetsEnforcedAndPersisted(t *testing.T) {
 		t.Fatalf("expected monthly site budget 429, got status=%d msg=%q", status, msg)
 	}
 
-	// Verify persistence across hydrateLocked.
+	// Verify persistence across hydrateLocked via sharded monthly_usage keys.
 	writes := manager.flushPendingWrites()
-	if len(writes["monthly_usage"]) == 0 {
-		t.Fatal("expected monthly_usage to be persisted in writes")
+	if len(writes[monthlyUsageShardKey(usageShardIndex(101))]) == 0 || len(writes[monthlyUsageShardKey(usageShardIndex(102))]) == 0 {
+		t.Fatalf("expected sharded monthly_usage keys to be persisted in writes, got %v", writes)
 	}
 	resetJobManagerForTest()
 	manager.hydrateLocked(writes)
@@ -99,5 +99,112 @@ func TestMonthlyUserAndSiteBudgetsEnforcedAndPersisted(t *testing.T) {
 	}
 	if payload["modelPresetProfile"] != "fast_low" {
 		t.Fatalf("unexpected preset profile: %#v", payload["modelPresetProfile"])
+	}
+}
+
+func TestPrevMonthCutoffMonthEndBoundary(t *testing.T) {
+	cases := []struct {
+		now  time.Time
+		want string
+	}{
+		{time.Date(2026, 3, 31, 23, 59, 0, 0, time.UTC), "2026-02"},
+		{time.Date(2026, 3, 30, 12, 0, 0, 0, time.UTC), "2026-02"},
+		{time.Date(2024, 3, 31, 0, 0, 0, 0, time.UTC), "2024-02"},
+		{time.Date(2026, 1, 31, 8, 0, 0, 0, time.UTC), "2025-12"},
+		{time.Date(2026, 5, 31, 8, 0, 0, 0, time.UTC), "2026-04"},
+		{time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), "2026-11"},
+	}
+	for _, tc := range cases {
+		if got := prevMonthCutoff(tc.now); got != tc.want {
+			t.Fatalf("prevMonthCutoff(%s) = %q, want %q", tc.now.Format(time.RFC3339), got, tc.want)
+		}
+	}
+}
+
+func TestUsageShardingLegacyMergeAndMigration(t *testing.T) {
+	resetJobManagerForTest()
+	now := time.Now().UTC()
+	today := utcDateKey(now)
+	month := utcMonthKey(now)
+	oldMonth := prevMonthCutoff(time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -2, 0))
+
+	// Seed legacy keys + one existing shard key to verify max-value merge and migration tombstone.
+	shard1 := dailyUsageShardKey(usageShardIndex(1))
+	shard17 := dailyUsageShardKey(usageShardIndex(17)) // same bucket as uid=1 (1%16 == 17%16 == 1)
+	shard2 := dailyUsageShardKey(usageShardIndex(2))
+	mShard1 := monthlyUsageShardKey(usageShardIndex(1))
+	mShard2 := monthlyUsageShardKey(usageShardIndex(2))
+	if shard1 != shard17 {
+		t.Fatalf("expected uid 1 and 17 to share shard, got %s vs %s", shard1, shard17)
+	}
+
+	seed := map[string]json.RawMessage{
+		dailyUsageLegacyKey: mustJSON(map[string]map[string]int{
+			today: {"1": 2, "2": 3},
+		}),
+		shard1: mustJSON(map[string]map[string]int{
+			today: {"1": 5, "17": 1},
+		}),
+		monthlyUsageLegacyKey: mustJSON(map[string]map[string]int{
+			month:    {"1": 4, "2": 6},
+			oldMonth: {"1": 99},
+		}),
+		mShard1: mustJSON(map[string]map[string]int{
+			month: {"1": 7},
+		}),
+	}
+
+	manager.hydrateLocked(seed)
+	if got := manager.userDailyCount(today, 1); got != 5 {
+		t.Fatalf("expected max-merged daily count 5 for uid 1, got %d", got)
+	}
+	if got := manager.userDailyCount(today, 2); got != 3 {
+		t.Fatalf("expected legacy daily count 3 for uid 2, got %d", got)
+	}
+	if got := manager.userDailyCount(today, 17); got != 1 {
+		t.Fatalf("expected shard daily count 1 for uid 17, got %d", got)
+	}
+	if got := manager.userMonthlyCount(month, 1); got != 7 {
+		t.Fatalf("expected max-merged monthly count 7 for uid 1, got %d", got)
+	}
+	if got := manager.siteMonthlyCount(month); got != 13 {
+		t.Fatalf("expected site monthly count 13, got %d", got)
+	}
+	if got := manager.userMonthlyCount(oldMonth, 1); got != 0 {
+		t.Fatalf("expected expired month %s to be ignored, got %d", oldMonth, got)
+	}
+
+	// Trigger persistence and verify sharded writes + legacy keys cleared with null + empty shards omitted.
+	writes := manager.recordSaved()
+	if string(writes[dailyUsageLegacyKey]) != "null" || string(writes[monthlyUsageLegacyKey]) != "null" {
+		t.Fatalf("expected legacy keys tombstoned with null, got daily=%q monthly=%q", string(writes[dailyUsageLegacyKey]), string(writes[monthlyUsageLegacyKey]))
+	}
+	if !isNonNullJSON(writes[shard1]) || !isNonNullJSON(writes[shard2]) || !isNonNullJSON(writes[mShard1]) || !isNonNullJSON(writes[mShard2]) {
+		t.Fatalf("expected populated shard keys in writes, got %v", writes)
+	}
+	if _, unusedWritten := writes[dailyUsageShardKey(usageShardIndex(5))]; unusedWritten {
+		t.Fatalf("expected untouched empty shard not to be written unnecessarily")
+	}
+
+	// Subsequent flush should NOT re-write legacy null keys once already migrated.
+	writes2 := manager.recordSaved()
+	if _, hasLegacy := writes2[dailyUsageLegacyKey]; hasLegacy {
+		t.Fatalf("legacy daily_usage should not be rewritten after migration")
+	}
+	if _, hasLegacy := writes2[monthlyUsageLegacyKey]; hasLegacy {
+		t.Fatalf("legacy monthly_usage should not be rewritten after migration")
+	}
+
+	// Verify re-hydration from migrated sharded data produces identical counts.
+	migratedData := map[string]json.RawMessage{}
+	for k, v := range writes {
+		if string(v) != "null" {
+			migratedData[k] = v
+		}
+	}
+	resetJobManagerForTest()
+	manager.hydrateLocked(migratedData)
+	if manager.userDailyCount(today, 1) != 5 || manager.userDailyCount(today, 2) != 3 || manager.userDailyCount(today, 17) != 1 || manager.userMonthlyCount(month, 1) != 7 || manager.userMonthlyCount(month, 2) != 6 {
+		t.Fatalf("re-hydrated sharded usage counts mismatch")
 	}
 }

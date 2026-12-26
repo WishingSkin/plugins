@@ -351,3 +351,77 @@ func TestCapeRenderBannerAndGradientBayerAllResolutions(t *testing.T) {
 		})
 	}
 }
+
+func TestBannerMaxLayersLimit(t *testing.T) {
+	makeLayers := func(n int) []bannerLayer {
+		out := make([]bannerLayer, n)
+		for i := range n {
+			out[i] = bannerLayer{Pattern: "border", Color: "black"}
+		}
+		return out
+	}
+
+	// /render allows 16 layers and rejects 17 layers with 400.
+	okBody, _ := json.Marshal(map[string]any{
+		"mode":      "banner",
+		"baseColor": "white",
+		"layers":    makeLayers(16),
+	})
+	okRespAny, err := handleRequest(context.Background(), sdk.RuntimeRequest{
+		Kind: "route", Method: "POST", Path: "/render", Body: okBody, Principal: sdk.Principal{ID: 1},
+	})
+	if err != nil || okRespAny.(sdk.RuntimeResponse).Status != 200 {
+		t.Fatalf("expected 16 layers to render 200, got err=%v resp=%+v", err, okRespAny)
+	}
+
+	overBody, _ := json.Marshal(map[string]any{
+		"mode":      "banner",
+		"baseColor": "white",
+		"layers":    makeLayers(17),
+	})
+	overRespAny, err := handleRequest(context.Background(), sdk.RuntimeRequest{
+		Kind: "route", Method: "POST", Path: "/render", Body: overBody, Principal: sdk.Principal{ID: 1},
+	})
+	if err != nil {
+		t.Fatalf("/render 17 layers err=%v", err)
+	}
+	overResp := overRespAny.(sdk.RuntimeResponse)
+	if overResp.Status != 400 || !strings.Contains(string(overResp.Body), "16") {
+		t.Fatalf("expected 400 with 16-layer message, got status=%d body=%s", overResp.Status, string(overResp.Body))
+	}
+
+	// /parse-banner: 16 layers pass and 17 layers rejected across shorthand, /give 1.21, legacy NBT, and NeedCoolShoes URL.
+	shorthand16 := "blue:" + strings.TrimSuffix(strings.Repeat("border-white,", 16), ",")
+	shorthand17 := "blue:" + strings.TrimSuffix(strings.Repeat("border-white,", 17), ",")
+	comp16 := `/give @p minecraft:blue_banner[minecraft:banner_patterns=[` + strings.TrimSuffix(strings.Repeat(`{pattern:"border",color:"white"},`, 16), ",") + `]]`
+	comp17 := `/give @p minecraft:blue_banner[minecraft:banner_patterns=[` + strings.TrimSuffix(strings.Repeat(`{pattern:"border",color:"white"},`, 17), ",") + `]]`
+	ncs16 := "https://www.needcoolshoes.com/banner?=e" + strings.Repeat("pbo", 16)
+	ncs17 := "https://www.needcoolshoes.com/banner?=e" + strings.Repeat("pbo", 17)
+
+	for _, tc := range []struct {
+		name       string
+		cmd        string
+		wantStatus int
+	}{
+		{"shorthand_16", shorthand16, 200},
+		{"shorthand_17", shorthand17, 400},
+		{"give121_16", comp16, 200},
+		{"give121_17", comp17, 400},
+		{"ncs_16", ncs16, 200},
+		{"ncs_17", ncs17, 400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reqBody, _ := json.Marshal(map[string]string{"command": tc.cmd})
+			respAny, err := handleRequest(context.Background(), sdk.RuntimeRequest{
+				Kind: "route", Method: "POST", Path: "/parse-banner", Body: reqBody, Principal: sdk.Principal{ID: 1},
+			})
+			if err != nil {
+				t.Fatalf("parse error: %v", err)
+			}
+			rt := respAny.(sdk.RuntimeResponse)
+			if rt.Status != tc.wantStatus {
+				t.Fatalf("%s: expected status %d, got %d body=%s", tc.name, tc.wantStatus, rt.Status, string(rt.Body))
+			}
+		})
+	}
+}
