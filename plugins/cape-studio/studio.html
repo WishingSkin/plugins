@@ -19,6 +19,7 @@
     --btn-text: #ffffff;
     --ok: #15803d;
     --danger: #b91c1c;
+    --warn: #b45309;
     --radius: 12px;
     --radius-ctl: 9px;
     --shadow: none;
@@ -35,6 +36,7 @@
     --accent-hover: #3b82f6;
     --ok: #4ade80;
     --danger: #f87171;
+    --warn: #fbbf24;
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
@@ -42,33 +44,56 @@
   .layout { display: grid; gap: 14px; }
   .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); display: grid; gap: 12px; }
   h2 { margin: 0; font-size: 16px; font-weight: 600; font-family: var(--font-display); }
-  .sub { margin: 0; font-size: 13px; color: var(--muted); }
+  h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
+  .sub { margin: 0; font-size: 12.5px; color: var(--muted); }
   .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
   label { display: grid; gap: 5px; font-size: 12px; color: var(--muted); font-weight: 600; }
-  input, select, button { font: inherit; min-height: 36px; border-radius: var(--radius-ctl); border: 1px solid var(--border); background: var(--panel); color: var(--ink); padding: 6px 10px; }
+  input, select, button, textarea { font: inherit; min-height: 36px; border-radius: var(--radius-ctl); border: 1px solid var(--border); background: var(--panel); color: var(--ink); padding: 6px 10px; }
+  textarea { resize: vertical; min-height: 54px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
   input[type="color"] { padding: 2px; min-height: 36px; width: 100%; cursor: pointer; }
   button { cursor: pointer; font-weight: 500; transition: background-color 140ms ease, border-color 140ms ease; }
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--btn-text); }
   button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
   button.danger { color: var(--danger); border-color: var(--danger); }
-  button:disabled { opacity: 0.55; cursor: not-allowed; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
   .seg { display: inline-flex; gap: 4px; padding: 3px; border-radius: var(--radius-ctl); background: var(--subtle); border: 1px solid var(--border); }
-  .seg-btn { border: none; background: transparent; padding: 5px 12px; min-height: 30px; border-radius: 7px; font-size: 13px; }
+  .seg-btn { border: none; background: transparent; padding: 4px 10px; min-height: 28px; border-radius: 7px; font-size: 12.5px; }
   .seg-btn.active { background: var(--panel); color: var(--accent); font-weight: 600; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .loom-box { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-ctl); background: var(--subtle); }
+  .swatch-grid { display: grid; grid-template-columns: repeat(8, minmax(26px, 1fr)); gap: 6px; max-width: 340px; }
+  .swatch { min-height: 28px; height: 28px; padding: 0; border-radius: 6px; border: 2px solid var(--border); position: relative; }
+  .swatch.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); transform: scale(1.06); }
+  .swatch-meta { font-size: 12px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .pat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; max-height: 290px; overflow-y: auto; padding: 2px; }
+  .pat-card { display: grid; justify-items: center; gap: 4px; padding: 6px 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); cursor: pointer; min-height: auto; text-align: center; }
+  .pat-card:hover { border-color: var(--accent); background: var(--accent-soft); }
+  .pat-card img { width: 30px; height: 60px; image-rendering: pixelated; border-radius: 3px; border: 1px solid rgba(128,128,128,0.28); }
+  .pat-card span { font-size: 11px; line-height: 1.25; color: var(--ink); word-break: keep-all; }
+  .pat-card .pat-tag { font-size: 10px; color: var(--muted); }
   .layer-list { display: grid; gap: 8px; }
-  .layer-row { display: grid; grid-template-columns: 1fr 150px auto; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-ctl); background: var(--subtle); }
-  @media (max-width: 640px) { .layer-row { grid-template-columns: 1fr; } }
+  .layer-row { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-ctl); background: var(--subtle); }
+  @media (max-width: 640px) { .layer-row { grid-template-columns: auto 1fr; } .layer-actions { grid-column: 1 / -1; justify-content: flex-end; } }
+  .layer-thumb { width: 24px; height: 48px; image-rendering: pixelated; border-radius: 3px; border: 1px solid var(--border); background: var(--panel); }
+  .layer-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .layer-controls select { min-height: 32px; font-size: 13px; padding: 4px 8px; }
+  .color-dot { width: 14px; height: 14px; border-radius: 4px; border: 1px solid rgba(0,0,0,0.25); flex: none; }
   .layer-actions { display: flex; gap: 4px; }
   .layer-actions button { min-height: 30px; padding: 4px 8px; font-size: 12px; }
   .preview-stage { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: center; padding: 14px; border-radius: var(--radius-ctl); background: var(--subtle); border: 1px solid var(--border); }
   .preview-box { display: grid; gap: 6px; justify-items: center; font-size: 12px; color: var(--muted); }
   img.pixel { image-rendering: pixelated; border-radius: 6px; border: 1px solid var(--border); background: repeating-conic-gradient(rgba(128,128,128,0.14) 0% 25%, transparent 0% 50%) 50% / 10px 10px; }
+  .cmd-export { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-ctl); background: var(--subtle); }
+  .cmd-row { display: grid; gap: 4px; }
+  .cmd-line { display: flex; gap: 6px; align-items: center; }
+  .cmd-line input { flex: 1; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; min-height: 32px; }
+  .cmd-line button { min-height: 32px; padding: 4px 10px; font-size: 12px; white-space: nowrap; }
   .check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink); font-weight: 500; cursor: pointer; }
   .check input { min-height: auto; width: 16px; height: 16px; accent-color: var(--accent); }
   .msg { font-size: 13px; margin: 0; color: var(--muted); }
   .msg.ok { color: var(--ok); font-weight: 500; }
   .msg.err { color: var(--danger); font-weight: 500; }
+  .badge-warn { color: var(--warn); font-size: 12px; font-weight: 500; }
 </style>
 </head>
 <body>
@@ -76,8 +101,8 @@
   <section class="card">
     <div class="row" style="justify-content:space-between">
       <div>
-        <h2>披风与鞘翅工坊</h2>
-        <p class="sub">将 Minecraft 原版 16 色旗帜配方或 <code>/give</code> 指令、渐变 Bayer 抖动与像素徽章合成标准披风及匹配鞘翅。</p>
+        <h2>披风与鞘翅工坊 <span class="sub">v0.2.0</span></h2>
+        <p class="sub">严格对齐 Minecraft 1.14–1.21+ 原版织布机 16 色与全部 42 种旗帜纹样（含涌流/旋风），支持双向 <code>/give</code> 与分享链接互转。</p>
       </div>
       <div class="seg" role="tablist">
         <button id="tab-banner" class="seg-btn active" type="button">原版旗帜转披风</button>
@@ -88,9 +113,9 @@
     <div class="grid-2">
       <label>输出分辨率
         <select id="cape-res">
-          <option value="64x32" selected>标准高清 (64×32)</option>
-          <option value="128x64">精细高清 (128×64)</option>
-          <option value="256x128">超清细节 (256×128)</option>
+          <option value="64x32" selected>标准原版 (64×32 · 正面 10×16)</option>
+          <option value="128x64">精细高清 (128×64 · 正面 20×32 原比例)</option>
+          <option value="256x128">超清细节 (256×128 · 正面 40×64)</option>
         </select>
       </label>
       <label>右侧 3D 预览形态
@@ -103,18 +128,63 @@
 
     <div id="panel-banner" style="display:grid;gap:12px">
       <div class="row">
-        <input id="give-input" type="text" style="flex:1;min-width:240px" placeholder="粘贴 /give 旗帜指令或简写（如 /give @p blue_banner[banner_patterns=[{pattern:border,color:yellow}]] 或 blue:border-yellow,creeper-white）" />
-        <button id="btn-parse-give" type="button">解析 /give 指令</button>
+        <input id="give-input" type="text" style="flex:1;min-width:240px" placeholder="粘贴 /give 指令、NeedCoolShoes 链接或简写（如 blue:border-yellow,flow-cyan）" />
+        <button id="btn-parse-give" type="button">解析导入</button>
       </div>
-      <div class="grid-2">
-        <label>旗帜底色（原版 16 色染料）
-          <select id="banner-base"></select>
-        </label>
-        <div class="row" style="align-self:end">
-          <button id="btn-add-layer" type="button" class="primary">+ 叠加图案层</button>
+
+      <div class="loom-box">
+        <div class="row" style="justify-content:space-between">
+          <h3>1. 选择旗帜底色（织布机色板）</h3>
+          <span id="base-color-meta" class="swatch-meta"></span>
+        </div>
+        <div id="base-swatch-grid" class="swatch-grid"></div>
+      </div>
+
+      <div class="loom-box">
+        <div class="row" style="justify-content:space-between">
+          <h3>2. 叠加图案层（点击纹样直接添加）</h3>
+          <span id="layer-dye-meta" class="swatch-meta"></span>
+        </div>
+        <div class="row" style="justify-content:space-between;align-items:flex-end">
+          <div id="layer-dye-grid" class="swatch-grid"></div>
+          <label class="check"><input id="chk-cloth" type="checkbox" checked /> 启用织布纹理</label>
+        </div>
+        <div class="row" style="justify-content:space-between">
+          <div class="seg" role="tablist">
+            <button class="seg-btn active" type="button" data-cat="all">全部 (42)</button>
+            <button class="seg-btn" type="button" data-cat="loom">织布机基础 (34)</button>
+            <button class="seg-btn" type="button" data-cat="item">图案物品 (8)</button>
+          </div>
+          <input id="pat-search" type="search" placeholder="搜索纹样中文/英文/代码…" style="min-width:200px;min-height:32px;font-size:13px" />
+        </div>
+        <div id="pat-grid" class="pat-grid"></div>
+      </div>
+
+      <div style="display:grid;gap:8px">
+        <div class="row" style="justify-content:space-between">
+          <h3 id="layer-count-title">当前 0 / 6 层（生存织布机上限 6 层，指令模式最多 16 层）</h3>
+          <button id="btn-clear-layers" type="button">清空图案层</button>
+        </div>
+        <div id="layer-list" class="layer-list"></div>
+      </div>
+
+      <div class="cmd-export">
+        <h3>双向 /give 旗帜指令导出</h3>
+        <div class="cmd-row">
+          <span class="sub">MC 1.20.5–1.21+（数据组件格式）</span>
+          <div class="cmd-line">
+            <input id="out-cmd-121" type="text" readonly />
+            <button id="btn-copy-121" type="button">复制</button>
+          </div>
+        </div>
+        <div class="cmd-row">
+          <span class="sub">MC 1.13–1.20.4（NBT 格式 · 自动剔除 1.21 专属 flow/guster）</span>
+          <div class="cmd-line">
+            <input id="out-cmd-legacy" type="text" readonly />
+            <button id="btn-copy-legacy" type="button">复制</button>
+          </div>
         </div>
       </div>
-      <div id="layer-list" class="layer-list"></div>
     </div>
 
     <div id="panel-gradient" hidden style="display:grid;gap:12px">
@@ -182,9 +252,14 @@
   const hostMap = new Map();
   let seq = 0;
 
-  let activeMode = 'banner'; // 'banner' | 'gradient_emblem'
+  let activeMode = 'banner';
   let dyes = [];
   let patterns = [];
+  let patternMap = new Map();
+  let dyeMap = new Map();
+  let baseColor = 'blue';
+  let activeDye = 'yellow';
+  let activeCat = 'all';
   let layers = [
     { pattern: 'border', color: 'yellow' },
     { pattern: 'creeper', color: 'white' }
@@ -196,7 +271,7 @@
   function postResize() {
     window.parent.postMessage({
       type: 'wishingskin:resize',
-      height: Math.max(360, Math.ceil(document.documentElement.scrollHeight))
+      height: Math.max(420, Math.ceil(document.documentElement.scrollHeight))
     }, '*');
   }
   if (typeof ResizeObserver !== 'undefined') {
@@ -271,6 +346,32 @@
     el.className = 'msg' + (cls ? ' ' + cls : '');
   }
 
+  async function copyTextSafe(text, label) {
+    if (!text) return;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        setMsg(`已复制 ${label}`, 'ok');
+        return;
+      }
+    } catch {}
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    try {
+      document.execCommand('copy');
+      setMsg(`已复制 ${label}`, 'ok');
+    } catch {
+      setMsg(`请手动复制 ${label}`, 'err');
+    } finally {
+      ta.remove();
+    }
+  }
+
   function pushPreview3D() {
     if (!lastResult || !lastResult.pngBase64) return;
     const equip = document.getElementById('back-equip').value === 'elytra' ? 'elytra' : 'cape';
@@ -282,13 +383,75 @@
     }).catch(() => {});
   }
 
+  function renderSwatchGrid(containerId, selectedId, metaId, prefix, onPick) {
+    const grid = document.getElementById(containerId);
+    grid.innerHTML = '';
+    for (const d of dyes) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'swatch' + (d.id === selectedId ? ' active' : '');
+      btn.style.backgroundColor = d.hex;
+      btn.title = `${d.label} (${d.id} · ${d.hex})`;
+      btn.setAttribute('aria-label', btn.title);
+      btn.addEventListener('click', () => onPick(d.id));
+      grid.appendChild(btn);
+    }
+    const sel = dyeMap.get(selectedId);
+    document.getElementById(metaId).textContent = sel ? `${prefix}${sel.label} · ${sel.hex}` : '';
+  }
+
+  function renderPatternGrid() {
+    const grid = document.getElementById('pat-grid');
+    grid.innerHTML = '';
+    const q = (document.getElementById('pat-search').value || '').trim().toLowerCase();
+    const list = patterns.filter(p => {
+      if (activeCat !== 'all' && p.category !== activeCat) return false;
+      if (!q) return true;
+      return p.label.toLowerCase().includes(q) || p.id.toLowerCase().includes(q) || p.shortCode.toLowerCase().includes(q);
+    });
+    for (const pat of list) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pat-card';
+      btn.title = `${pat.label} (${pat.id} / ${pat.shortCode})`;
+      if (pat.previewBase64) {
+        const img = document.createElement('img');
+        img.src = 'data:image/png;base64,' + pat.previewBase64;
+        img.alt = pat.label;
+        btn.appendChild(img);
+      }
+      const name = document.createElement('span');
+      name.textContent = pat.label;
+      btn.appendChild(name);
+      const tag = document.createElement('span');
+      tag.className = 'pat-tag';
+      tag.textContent = pat.category === 'item' ? '物品' : pat.shortCode;
+      btn.appendChild(tag);
+      btn.addEventListener('click', () => {
+        if (layers.length >= 16) {
+          setMsg('指令模式最多支持 16 层图案', 'err');
+          return;
+        }
+        layers.push({ pattern: pat.id, color: activeDye });
+        renderLayerList();
+        void renderCape();
+      });
+      grid.appendChild(btn);
+    }
+    requestAnimationFrame(postResize);
+  }
+
   function renderLayerList() {
+    const titleEl = document.getElementById('layer-count-title');
+    titleEl.textContent = `当前 ${layers.length} / 6 层（生存织布机上限 6 层，指令模式最多 16 层）`;
+    titleEl.className = layers.length > 6 ? 'badge-warn' : '';
+
     const listEl = document.getElementById('layer-list');
     listEl.innerHTML = '';
     if (layers.length === 0) {
       const p = document.createElement('p');
       p.className = 'sub';
-      p.textContent = '暂无叠加图案，点击“+ 叠加图案层”或粘贴原版旗帜指令即可添加。';
+      p.textContent = '暂无叠加图案，请在上方点击纹样卡片或粘贴指令/分享链接导入。';
       listEl.appendChild(p);
       return;
     }
@@ -296,31 +459,52 @@
       const row = document.createElement('div');
       row.className = 'layer-row';
 
+      const thumb = document.createElement('img');
+      thumb.className = 'layer-thumb';
+      const patInfo = patternMap.get(layer.pattern);
+      if (patInfo && patInfo.previewBase64) {
+        thumb.src = 'data:image/png;base64,' + patInfo.previewBase64;
+        thumb.alt = patInfo.label;
+      }
+
+      const controls = document.createElement('div');
+      controls.className = 'layer-controls';
+
       const patSel = document.createElement('select');
       for (const pat of patterns) {
         const opt = document.createElement('option');
         opt.value = pat.id;
-        opt.textContent = pat.label;
+        opt.textContent = `${pat.label} (${pat.shortCode})`;
         patSel.appendChild(opt);
       }
       patSel.value = layer.pattern;
       patSel.addEventListener('change', () => {
         layers[idx].pattern = patSel.value;
+        renderLayerList();
         void renderCape();
       });
+
+      const dot = document.createElement('span');
+      dot.className = 'color-dot';
+      const curDye = dyeMap.get(layer.color);
+      dot.style.backgroundColor = curDye ? curDye.hex : '#ffffff';
 
       const dyeSel = document.createElement('select');
       for (const d of dyes) {
         const opt = document.createElement('option');
         opt.value = d.id;
-        opt.textContent = d.label + ' (' + d.id + ')';
+        opt.textContent = `${d.label} (${d.hex})`;
         dyeSel.appendChild(opt);
       }
       dyeSel.value = layer.color;
       dyeSel.addEventListener('change', () => {
         layers[idx].color = dyeSel.value;
+        const nd = dyeMap.get(dyeSel.value);
+        dot.style.backgroundColor = nd ? nd.hex : '#ffffff';
         void renderCape();
       });
+
+      controls.append(patSel, dot, dyeSel);
 
       const acts = document.createElement('div');
       acts.className = 'layer-actions';
@@ -346,7 +530,7 @@
         void renderCape();
       });
       acts.append(upBtn, downBtn, delBtn);
-      row.append(patSel, dyeSel, acts);
+      row.append(thumb, controls, acts);
       listEl.appendChild(row);
     });
     requestAnimationFrame(postResize);
@@ -357,8 +541,9 @@
     const payload = {
       mode: activeMode,
       resolution: document.getElementById('cape-res').value || '64x32',
-      baseColor: document.getElementById('banner-base').value || 'blue',
+      baseColor,
       layers,
+      clothTexture: document.getElementById('chk-cloth').checked,
       colorTop: document.getElementById('grad-top').value,
       colorBottom: document.getElementById('grad-bottom').value,
       direction: document.getElementById('grad-dir').value,
@@ -380,6 +565,10 @@
     if (res.body.pngBase64) {
       document.getElementById('prev-uv').src = 'data:image/png;base64,' + res.body.pngBase64;
       document.getElementById('prev-uv-label').textContent = (res.body.resolution || '64×32') + ' UV 展开图';
+    }
+    if (activeMode === 'banner') {
+      document.getElementById('out-cmd-121').value = res.body.giveCommand121 || '';
+      document.getElementById('out-cmd-legacy').value = res.body.giveCommandLegacy || '';
     }
     document.getElementById('btn-open-editor').hidden = !(hasSkinEditor && lastResult && lastResult.pngBase64);
     pushPreview3D();
@@ -404,33 +593,44 @@
     requestAnimationFrame(postResize);
   });
 
-  document.getElementById('btn-add-layer').addEventListener('click', () => {
-    if (layers.length >= 12) {
-      setMsg('最多建议叠加 12 层旗帜图案', 'err');
-      return;
-    }
-    const defPat = patterns[0] ? patterns[0].id : 'border';
-    layers.push({ pattern: defPat, color: 'yellow' });
+  document.querySelectorAll('[data-cat]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeCat = btn.dataset.cat || 'all';
+      document.querySelectorAll('[data-cat]').forEach(b => b.classList.toggle('active', b === btn));
+      renderPatternGrid();
+    });
+  });
+  document.getElementById('pat-search').addEventListener('input', renderPatternGrid);
+  document.getElementById('btn-clear-layers').addEventListener('click', () => {
+    layers = [];
     renderLayerList();
     void renderCape();
+  });
+
+  document.getElementById('btn-copy-121').addEventListener('click', () => {
+    void copyTextSafe(document.getElementById('out-cmd-121').value, '1.20.5–1.21+ /give 指令');
+  });
+  document.getElementById('btn-copy-legacy').addEventListener('click', () => {
+    void copyTextSafe(document.getElementById('out-cmd-legacy').value, '1.13–1.20.4 /give 指令');
   });
 
   document.getElementById('btn-parse-give').addEventListener('click', async () => {
     const cmd = document.getElementById('give-input').value.trim();
-    if (!cmd) { setMsg('请先粘贴 /give 旗帜指令或简写', 'err'); return; }
+    if (!cmd) { setMsg('请先粘贴 /give 旗帜指令、分享链接或简写', 'err'); return; }
     const res = await callPlugin('POST', '/parse-banner', { command: cmd }).catch(() => null);
     if (!res || res.status !== 200 || !res.body) {
-      setMsg((res && res.body && res.body.error) || '解析指令失败', 'err');
+      setMsg((res && res.body && res.body.error) || '解析失败', 'err');
       return;
     }
-    document.getElementById('banner-base').value = res.body.baseColor || 'white';
-    layers = Array.isArray(res.body.layers) ? res.body.layers.slice(0, 12) : [];
+    baseColor = res.body.baseColor || 'white';
+    layers = Array.isArray(res.body.layers) ? res.body.layers.slice(0, 16) : [];
+    refreshSwatches();
     renderLayerList();
-    setMsg(`已解析指令：底色 ${res.body.baseColor}，共 ${layers.length} 层图案`, 'ok');
+    setMsg(`已导入：底色 ${baseColor}，共 ${layers.length} 层图案`, 'ok');
     void renderCape();
   });
 
-  for (const id of ['cape-res', 'banner-base', 'grad-top', 'grad-bottom', 'grad-dir', 'chk-bayer', 'border-style', 'border-color', 'emblem-id', 'emblem-color']) {
+  for (const id of ['cape-res', 'chk-cloth', 'grad-top', 'grad-bottom', 'grad-dir', 'chk-bayer', 'border-style', 'border-color', 'emblem-id', 'emblem-color']) {
     document.getElementById(id).addEventListener('change', () => void renderCape());
   }
   document.getElementById('back-equip').addEventListener('change', pushPreview3D);
@@ -492,6 +692,18 @@
     }
   });
 
+  function refreshSwatches() {
+    renderSwatchGrid('base-swatch-grid', baseColor, 'base-color-meta', '底色：', (id) => {
+      baseColor = id;
+      refreshSwatches();
+      void renderCape();
+    });
+    renderSwatchGrid('layer-dye-grid', activeDye, 'layer-dye-meta', '当前染料：', (id) => {
+      activeDye = id;
+      refreshSwatches();
+    });
+  }
+
   async function init() {
     window.parent.postMessage({ type: 'wishingskin:ready' }, '*');
     const [preRes, charRes] = await Promise.allSettled([
@@ -502,15 +714,10 @@
       const b = preRes.value.body;
       dyes = Array.isArray(b.dyes) ? b.dyes : [];
       patterns = Array.isArray(b.patterns) ? b.patterns : [];
-      const baseSel = document.getElementById('banner-base');
-      baseSel.innerHTML = '';
-      for (const d of dyes) {
-        const opt = document.createElement('option');
-        opt.value = d.id;
-        opt.textContent = d.label + ' (' + d.id + ')';
-        baseSel.appendChild(opt);
-      }
-      baseSel.value = 'blue';
+      dyeMap = new Map(dyes.map(d => [d.id, d]));
+      patternMap = new Map(patterns.map(p => [p.id, p]));
+      refreshSwatches();
+      renderPatternGrid();
 
       const embSel = document.getElementById('emblem-id');
       embSel.innerHTML = '';

@@ -104,7 +104,7 @@ func routePresets() sdk.RuntimeResponse {
 		Status: 200,
 		Body: mustJSON(map[string]any{
 			"dyes":        vanillaDyes,
-			"patterns":    vanillaPatterns,
+			"patterns":    buildPatternPresets(),
 			"emblems":     pixelEmblems,
 			"resolutions": []string{"64x32", "128x64", "256x128"},
 		}),
@@ -133,18 +133,19 @@ func routeParseBanner(req sdk.RuntimeRequest) sdk.RuntimeResponse {
 
 func routeRenderCape(req sdk.RuntimeRequest) sdk.RuntimeResponse {
 	var body struct {
-		Mode        string        `json:"mode"`       // "banner" | "gradient_emblem"
-		Resolution  string        `json:"resolution"` // "64x32" | "128x64" | "256x128"
-		BaseColor   string        `json:"baseColor"`
-		Layers      []bannerLayer `json:"layers"`
-		ColorTop    string        `json:"colorTop"`
-		ColorBottom string        `json:"colorBottom"`
-		Direction   string        `json:"direction"` // "vertical" | "horizontal" | "diagonal"
-		BayerDither bool          `json:"bayerDither"`
-		BorderStyle string        `json:"borderStyle"` // "none" | "solid" | "double" | "corner"
-		BorderColor string        `json:"borderColor"`
-		Emblem      string        `json:"emblem"`
-		EmblemColor string        `json:"emblemColor"`
+		Mode         string        `json:"mode"`       // "banner" | "gradient_emblem"
+		Resolution   string        `json:"resolution"` // "64x32" | "128x64" | "256x128"
+		BaseColor    string        `json:"baseColor"`
+		Layers       []bannerLayer `json:"layers"`
+		ClothTexture *bool         `json:"clothTexture"`
+		ColorTop     string        `json:"colorTop"`
+		ColorBottom  string        `json:"colorBottom"`
+		Direction    string        `json:"direction"` // "vertical" | "horizontal" | "diagonal"
+		BayerDither  bool          `json:"bayerDither"`
+		BorderStyle  string        `json:"borderStyle"` // "none" | "solid" | "double" | "corner"
+		BorderColor  string        `json:"borderColor"`
+		Emblem       string        `json:"emblem"`
+		EmblemColor  string        `json:"emblemColor"`
 	}
 	if len(req.Body) == 0 || json.Unmarshal(req.Body, &body) != nil {
 		return errResp(400, "请求参数无效")
@@ -156,11 +157,16 @@ func routeRenderCape(req sdk.RuntimeRequest) sdk.RuntimeResponse {
 		mode = "banner"
 	}
 
+	clothTexture := true
+	if body.ClothTexture != nil {
+		clothTexture = *body.ClothTexture
+	}
+
 	var front *image.NRGBA
+	var cmd121, cmdLegacy string
 	if mode == "banner" {
-		grid10x16 := renderBanner10x16(body.BaseColor, body.Layers)
-		s := dstW / 64
-		front = skinpng.ScaleNearest(grid10x16, 10*s, 16*s)
+		front = renderBannerToCapeFront(body.BaseColor, body.Layers, clothTexture, dstW)
+		cmd121, cmdLegacy = formatBannerGiveCommands(body.BaseColor, body.Layers)
 	} else {
 		front = renderGradientEmblemFront(
 			dstW,
@@ -183,16 +189,21 @@ func routeRenderCape(req sdk.RuntimeRequest) sdk.RuntimeResponse {
 	capePrev, _ := skinpng.EncodePNG(renderCapeFrontThumb(cape, 120))
 	elytraPrev, _ := skinpng.EncodePNG(renderElytraWingsThumb(cape, 5))
 
+	resp := map[string]any{
+		"resolution":          normRes,
+		"width":               dstW,
+		"height":              dstH,
+		"pngBase64":           base64.StdEncoding.EncodeToString(pngBytes),
+		"capePreviewBase64":   base64.StdEncoding.EncodeToString(capePrev),
+		"elytraPreviewBase64": base64.StdEncoding.EncodeToString(elytraPrev),
+	}
+	if mode == "banner" {
+		resp["giveCommand121"] = cmd121
+		resp["giveCommandLegacy"] = cmdLegacy
+	}
 	return sdk.RuntimeResponse{
 		Status: 200,
-		Body: mustJSON(map[string]any{
-			"resolution":        normRes,
-			"width":             dstW,
-			"height":            dstH,
-			"pngBase64":         base64.StdEncoding.EncodeToString(pngBytes),
-			"capePreviewBase64": base64.StdEncoding.EncodeToString(capePrev),
-			"elytraPreviewBase64": base64.StdEncoding.EncodeToString(elytraPrev),
-		}),
+		Body:   mustJSON(resp),
 	}
 }
 
@@ -319,19 +330,19 @@ func assembleCapeAndElytraSheet(front *image.NRGBA, dstW, dstH int) *image.NRGBA
 		front = skinpng.ScaleNearest(front, fw, fh)
 	}
 
-	// Cape front (1,1,10,16) + back (12,1,10,16)
+	// Cape front (1,1,10,16) + back (12,1,10,16) with gentle MC-like face shading
 	for py := range fh {
 		for px := range fw {
 			c := front.NRGBAAt(px, py)
 			c.A = 255
 			dst.SetNRGBA(1*s+px, 1*s+py, c)
-			dst.SetNRGBA(12*s+(fw-1-px), 1*s+py, scaleBrightness(c, 0.72))
+			dst.SetNRGBA(12*s+(fw-1-px), 1*s+py, scaleBrightness(c, 0.84))
 		}
 	}
 	// Top & bottom
 	for px := range fw {
-		tc := scaleBrightness(front.NRGBAAt(px, 0), 0.85)
-		bc := scaleBrightness(front.NRGBAAt(px, fh-1), 0.75)
+		tc := scaleBrightness(front.NRGBAAt(px, 0), 0.90)
+		bc := scaleBrightness(front.NRGBAAt(px, fh-1), 0.86)
 		for row := range s {
 			dst.SetNRGBA(1*s+px, row, tc)
 			dst.SetNRGBA(11*s+px, row, bc)
@@ -339,8 +350,8 @@ func assembleCapeAndElytraSheet(front *image.NRGBA, dstW, dstH int) *image.NRGBA
 	}
 	// Right & left sides
 	for py := range fh {
-		rc := scaleBrightness(front.NRGBAAt(0, py), 0.80)
-		lc := scaleBrightness(front.NRGBAAt(fw-1, py), 0.80)
+		rc := scaleBrightness(front.NRGBAAt(0, py), 0.88)
+		lc := scaleBrightness(front.NRGBAAt(fw-1, py), 0.88)
 		for col := range s {
 			dst.SetNRGBA(col, 1*s+py, rc)
 			dst.SetNRGBA(11*s+col, 1*s+py, lc)
@@ -359,16 +370,16 @@ func assembleCapeAndElytraSheet(front *image.NRGBA, dstW, dstH int) *image.NRGBA
 			sy := min(fh-1, max(0, (ey*fh)/(20*s)))
 			c := front.NRGBAAt(sx, sy)
 			if ex == 0 || ex >= 10*s-s || ey < s || ey >= 19*s {
-				c = scaleBrightness(c, 0.74)
+				c = scaleBrightness(c, 0.84)
 			}
 			c.A = 255
 			dst.SetNRGBA(24*s+ex, 2*s+ey, c)
-			dst.SetNRGBA(36*s+min(9*s-1, ex), 2*s+ey, scaleBrightness(c, 0.88))
+			dst.SetNRGBA(36*s+min(9*s-1, ex), 2*s+ey, scaleBrightness(c, 0.90))
 		}
 	}
 	for ey := range 2 * s {
 		for ex := range 10 * s {
-			c := scaleBrightness(front.NRGBAAt(min(fw-1, ex), 0), 0.78)
+			c := scaleBrightness(front.NRGBAAt(min(fw-1, ex), 0), 0.88)
 			c.A = 255
 			dst.SetNRGBA(24*s+ex, ey, c)
 		}
