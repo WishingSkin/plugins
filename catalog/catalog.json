@@ -8,6 +8,13 @@
       "sha256": "2d1b13529da58de9c72ddd7f142b56cf6f2c713e2294f7229fa03a609e35754f"
     },
     {
+      "id": "wishingskin.bot-bridge",
+      "name": "群聊机器人桥接",
+      "version": "0.1.0",
+      "url": "https://github.com/WishingSkin/plugins/releases/download/bot-bridge-v0.1.0/wishingskin.bot-bridge-0.1.0.zip",
+      "sha256": "496f692497e54af090e62e302924f8593aa6c1c5367936fde53e9b95ca4c6ea6"
+    },
+    {
       "id": "wishingskin.cape-studio",
       "name": "披风与鞘翅工坊",
       "version": "0.1.0",
