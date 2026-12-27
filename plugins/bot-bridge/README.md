@@ -82,7 +82,7 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/api/plugins/wishingsk
 ### 3. 对接 AstrBot（推荐使用官方规范独立插件 `astrbot_plugin_wishing_skin`）
 
 推荐直接安装独立插件 **`astrbot_plugin_wishing_skin`**（遵循 AstrBot v4 官方规范，无需废弃的 `@register`，自带 WebUI 配置面板与 3D 立绘渲染图发送）：
-- 仓库/源码路径：`Astrbot-Plugin/astrbot_plugin_wishing_skin`
+- 开源仓库（Apache-2.0）：[WishingSkin/astrbot_plugin_wishing_skin](https://github.com/WishingSkin/astrbot_plugin_wishing_skin)（可在 AstrBot WebUI 中直接粘贴仓库地址安装）
 - 支持平台：`aiocqhttp`（Snowluma / NapCat）、`qq_official`、`qq_official_webhook`、`discord`、`kook`
 - 支持指令：`/ws bind <码>`、`/ws checkin`、`/ws points`、`/ws profile`、`/ws render <角色名> [full|head]`、`/ws unbind`（别名 `/皮肤站`）
-- 也可上传其 `scripts/package.py` 生成的 `dist/astrbot_plugin_wishing_skin.zip` 至 AstrBot WebUI 直接安装。
+- 也可直接从 [GitHub Releases](https://github.com/WishingSkin/astrbot_plugin_wishing_skin/releases) 下载 `astrbot_plugin_wishing_skin.zip`，在 AstrBot WebUI 中上传压缩包安装。
