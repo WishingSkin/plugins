@@ -3,9 +3,9 @@
     {
       "id": "wishingskin.ai-skin",
       "name": "AI 皮肤工坊（测试版）",
-      "version": "0.1.0-beta.3",
-      "url": "https://github.com/WishingSkin/plugins/releases/download/ai-skin-v0.1.0-beta.3/wishingskin.ai-skin-0.1.0-beta.3.zip",
-      "sha256": "2d1b13529da58de9c72ddd7f142b56cf6f2c713e2294f7229fa03a609e35754f"
+      "version": "0.1.0-beta.4",
+      "url": "https://github.com/WishingSkin/plugins/releases/download/ai-skin-v0.1.0-beta.4/wishingskin.ai-skin-0.1.0-beta.4.zip",
+      "sha256": "774266f0f53342f9319bc75e410f80b1f47c6fcc6faff1aa5776d69699634abe"
     },
     {
       "id": "wishingskin.bot-bridge",
