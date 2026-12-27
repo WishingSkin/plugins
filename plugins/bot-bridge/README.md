@@ -1,6 +1,6 @@
 # 群聊机器人桥接（`wishingskin.bot-bridge`）
 
-面向 QQ（OneBot v11 / Snowluma / NapCat）、Discord 与 KOOK 群聊机器人的账号绑定与联动桥接插件。
+面向 QQ（标准 OneBot v11）、Discord 与 KOOK 群聊机器人的账号绑定与联动桥接插件。
 
 ## 核心能力
 
@@ -40,16 +40,18 @@ Content-Type: application/json
 - **KOOK**：`push_endpoint` 填 `https://www.kookapp.cn/api/v3/message/create`，`push_target_id` 填频道 `channel_id`，`push_token` 填 Bot Token。
 - 无论是否启用 `allow_private_push`，插件始终拦截链路本地（如 `169.254.169.254`）、组播、未指定 IP 与 HTTP 重定向，并在日志中自动脱敏 `push_token` 与 `bot_api_secret`。
 
-## 多平台验证与 Snowluma + AstrBot 对接指南
+## 多平台验证与 OneBot v11 + AstrBot 对接指南
 
-### 1. 出站推送测试（Snowluma OneBot v11 HTTP API）
-1. 在 Snowluma 中确认已开启 OneBot v11 HTTP API 服务（常见端口如 `3000` 或 `5700`，并记下 `access_token` 若已设置）。
+本插件出站推送严格遵循标准 OneBot v11 HTTP API（`POST /send_group_msg`、`Authorization: Bearer <access_token>`、JSON 载荷 `{"group_id": <int64>, "message": "..."}`），入站指令为平台无关的 JSON 接口，适用于任意符合 OneBot v11 规范的实现。
+
+### 1. 出站推送测试（OneBot v11 HTTP API）
+1. 在你的 OneBot v11 实现中确认已开启 HTTP API 服务（常见端口如 `3000` 或 `5700`，若启用了 `access_token` 请一并记录）。
 2. 在 WishingSkin 后台「插件管理 → 群聊机器人桥接」设置：
    - `push_platform`：`onebot_v11`
-   - `push_endpoint`：`http://<Snowluma主机>:<端口>`（插件会自动补全 `/send_group_msg`）
+   - `push_endpoint`：`http://<OneBot主机>:<端口>`（插件会自动补全 `/send_group_msg`）
    - `push_token`：填入 OneBot v11 的 `access_token`（无则留空）
    - `push_target_id`：填入测试 QQ 群号
-   - 若 Snowluma 位于局域网/容器内网 HTTP，勾选 `allow_private_push`
+   - 若 OneBot v11 服务位于局域网/容器内网 HTTP，勾选 `allow_private_push`
 3. 保存后点击插件管理页右上角「**发送测试推送**」，确认 QQ 群收到 `[WishingSkin] bot_bridge.test`。
 
 ### 2. 入站指令本地冒烟
@@ -83,6 +85,6 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/api/plugins/wishingsk
 
 推荐直接安装独立插件 **`astrbot_plugin_wishing_skin`**（遵循 AstrBot v4 官方规范，无需废弃的 `@register`，自带 WebUI 配置面板与 3D 立绘渲染图发送）：
 - 开源仓库（Apache-2.0）：[WishingSkin/astrbot_plugin_wishing_skin](https://github.com/WishingSkin/astrbot_plugin_wishing_skin)（可在 AstrBot WebUI 中直接粘贴仓库地址安装）
-- 支持平台：`aiocqhttp`（Snowluma / NapCat）、`qq_official`、`qq_official_webhook`、`discord`、`kook`
+- 支持平台：`aiocqhttp`（标准 OneBot v11）、`qq_official`、`qq_official_webhook`、`discord`、`kook`
 - 支持指令：`/ws bind <码>`、`/ws checkin`、`/ws points`、`/ws profile`、`/ws render <角色名> [full|head]`、`/ws unbind`（别名 `/皮肤站`）
 - 也可直接从 [GitHub Releases](https://github.com/WishingSkin/astrbot_plugin_wishing_skin/releases) 下载 `astrbot_plugin_wishing_skin.zip`，在 AstrBot WebUI 中上传压缩包安装。
